@@ -1459,3 +1459,12 @@ button, a, input, textarea, select, label { touch-action: manipulation; }
 .mini-ring .fg { stroke-linecap: round; transition: stroke-dashoffset .6s var(--spring); }
 .mini-ring.mr-pk .fg { stroke: var(--accent); }
 .mini-ring.mr-st .fg { stroke: var(--ok); }
+
+/* Ohne Optimierung starten (Reihenfolge wie eingegeben) */
+#keep-order-btn { margin-top: 8px; }
+@media (max-width: 959px) { #keep-order-btn { display: none !important; } }
+.dock-keep { flex: 0 0 auto; padding: 0 10px; font-size: 12px; line-height: 1.1; text-align: left; }
+.dock-keep svg { width: 20px; height: 20px; }
+.dock-keep[disabled] { opacity: .5; }
+.map-fab.menu { right: 12px; top: calc(292px + env(safe-area-inset-top)); }
+.map-wrap:not(.full) .map-fab.menu { display: none; }

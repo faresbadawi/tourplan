@@ -1247,6 +1247,7 @@
     btn.hidden = !!route;
     btn.disabled = pending || okCount === 0;
     btn.lastChild.textContent = pending ? ' Adressen werden gesucht …' : ` Route optimieren (${okCount})`;
+    const kb = $('#keep-order-btn'); kb.hidden = !!route; kb.disabled = pending || okCount === 0;
     renderGreeting();
     renderDock();
   }
@@ -1564,7 +1565,8 @@
 
   /* ---------- Planung ----------
      reopt = true: offene Stopps neu sortieren (erledigte bleiben vorn stehen)
-     reopt = false: Reihenfolge behalten, nur Strecke neu berechnen (nach Löschen/Bearbeiten) */
+     reopt = false: Reihenfolge behalten, nur Strecke neu berechnen (nach Löschen/Bearbeiten)
+     reopt = 'keep': offene Stopps in der eingegebenen Reihenfolge (z. B. DHL-Sortierfolge), ohne Optimierung */
   let planning = false, planAgain = null, gpsNote = '';
   /** Straße und Ort je Punkt (für Haltepunkt-Gruppen, Straßen-Zusammenhalt und Vorrang) */
   function stopInfo(points) {
@@ -1617,7 +1619,11 @@
       let rest = inPrev.filter(s => !prev.done[s.id]).concat(ok.filter(s => !inPrev.includes(s)));
       let saving = prev ? prev.saving : 0, source = 'osrm';
       const fresh = prev ? ok.filter(s => !inPrev.includes(s)) : [];
-      if (reopt === 'insert' && fresh.length && rest.length > fresh.length) {
+      if (reopt === 'keep') {
+        const pos = new Map(stops.map((s, i) => [s.id, i]));
+        rest.sort((a, b) => pos.get(a.id) - pos.get(b.id));
+        saving = 0;
+      } else if (reopt === 'insert' && fresh.length && rest.length > fresh.length) {
         // Neue Adressen an der günstigsten Stelle einfügen – die übrige Reihenfolge bleibt genau so, wie sie war
         const base = rest.slice(0, rest.length - fresh.length);
         const start = doneStops.length ? doneStops[doneStops.length - 1] : depot;
@@ -1670,6 +1676,7 @@
         source: R.source === 'osrm' && source === 'osrm' ? 'osrm' : 'luftlinie',
         saving, done, created: prev ? prev.created : Date.now(), roundtrip: settings.roundtrip,
         doneAt: prev && prev.doneAt ? prev.doneAt : {},
+        manual: reopt === 'keep' ? true : reopt === true ? false : !!(prev && prev.manual),
       };
       persist(); renderStops(); renderResult();
       if (gpsNote) { toast(gpsNote, 3200); gpsNote = ''; }
@@ -1690,8 +1697,11 @@
     document.body.classList.toggle('planning', on);
     const btn = $('#optimize-btn'); btn.classList.toggle('loading', on); if (on) btn.disabled = true;
     const db = $('#dock-opt'); if (db) { db.classList.toggle('loading', on); db.disabled = on; }
+    const kb = $('#keep-order-btn'); if (on) kb.disabled = true;
+    const dk = $('#dock-keep'); if (dk) dk.disabled = on;
   }
   $('#optimize-btn').onclick = () => plan(true);
+  $('#keep-order-btn').onclick = () => plan('keep');
   document.addEventListener('click', async e => {              // MAPS.ME: Route ab deinem Standort, direkt in der App (kein leerer Tab)
     const a = e.target.closest('a[href^="#nav-mapsme:"]'); if (!a) return;
     e.preventDefault();
@@ -1879,6 +1889,7 @@
         ${(() => { const h = pkPerHour(); return paceOk() || h ? tile(ICON.spark, h ? `${h} Pakete/Std` : `${fmtNum1(settings.pace.sec / 60)} Min`, paceOk() ? `Dein Tempo · ${fmtNum1(settings.pace.sec / 60)} Min pro Stopp` : 'Dein Tempo in dieser Tour', '', 'wide') : ''; })()}
         ${tile(ICON.home, `ca. ${fmtTime(endAt)} Uhr`, route.roundtrip ? 'Zurück am Depot' : 'Tour zu Ende', '', 'wide')}
       </dl>
+      ${route.manual ? '<div class="saving">Reihenfolge wie eingegeben – ohne Optimierung.</div>' : ''}
       ${route.saving > 90 ? `<div class="saving">Die optimierte Reihenfolge spart ${fmtDur(route.saving)} Fahrzeit.</div>` : ''}
       ${route.source !== 'osrm' ? '<div class="saving" style="color:var(--warn)">Routing-Dienst nicht erreichbar – Werte geschätzt (Luftlinie)</div>' : ''}`;
     // nur für die Anzeige oben – nicht mitspeichern (sonst wird das Datum beim Neuladen zu Text)
@@ -2216,7 +2227,8 @@
     openSheet('Tour', `<div class="menu">
       ${sec.length === 1 ? `<a class="menu-item" href="${sec[0].url}" target="_blank" rel="noopener">${NAV.google.icon}<span><b>Restliche Route in Google Maps</b><small>${open} Stopp${open === 1 ? '' : 's'} ab deinem Standort</small></span>${CHEV}</a>`
         : sec.length ? `<button class="menu-item" data-menu="google">${NAV.google.icon}<span><b>Route in Google Maps</b><small>${open} Stopps in ${sec.length} Abschnitten</small></span>${CHEV}</button>` : ''}
-      <button class="menu-item" data-menu="reopt" ${open < 2 ? 'disabled' : ''}>${ICON.route}<span><b>Offene Stopps neu optimieren</b><small>Erledigte bleiben stehen</small></span></button>
+      <button class="menu-item${route.manual ? '' : ' now'}" data-menu="reopt" ${open < 2 ? 'disabled' : ''}>${ICON.route}<span><b>${route.manual ? 'Offene Stopps optimieren' : 'Offene Stopps neu optimieren'}</b><small>Kürzeste Strecke · erledigte bleiben stehen</small></span>${route.manual ? '' : ICON.check}</button>
+      <button class="menu-item${route.manual ? ' now' : ''}" data-menu="keep" ${open < 2 ? 'disabled' : ''}>${ICON.list}<span><b>Reihenfolge wie eingegeben</b><small>Ohne Optimierung, z. B. DHL-Sortierfolge</small></span>${route.manual ? ICON.check : ''}</button>
       <button class="menu-item" data-menu="prio">${ICON.road}<span><b>Straßen-Reihenfolge</b><small>Straßen zuerst oder zuletzt fahren</small></span>${CHEV}</button>
       <button class="menu-item" data-menu="share"><svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/></svg><span><b>Liste teilen oder kopieren</b><small>Reihenfolge als Text</small></span></button>
       <button class="menu-item" data-menu="reset"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4h4"/></svg><span><b>Alle Haken zurücksetzen</b></span></button>
@@ -2285,6 +2297,7 @@
         <span class="sec-num">${k + 1}</span><span><b>${p.title}${k === 0 ? ' · jetzt' : ''}</b><small>${esc(p.from)} → ${esc(p.to)}</small></span>${CHEV}</a>`).join('')}</div>`);
   }
   $('#more-btn').onclick = openMenu;
+  $('#map-menu').onclick = openMenu;
   $('#sheet-body').addEventListener('click', async e => {
     const m = e.target.closest('[data-menu]');
     if (m) {
@@ -2293,6 +2306,7 @@
       if (a === 'prio') return openPrioSheet();
       closeSheet();
       if (a === 'reopt') { plan(true); toast('Offene Stopps werden neu sortiert …'); }
+      if (a === 'keep') { plan('keep'); toast('Reihenfolge wie eingegeben – ohne Optimierung'); }
       if (a === 'reset') { route.done = {}; persist(); renderResult(); }
       if (a === 'finish') return finishTour();
       if (a === 'end') { if (confirm('Tour verwerfen? Sie wird nicht im Verlauf gespeichert.')) { stops = []; route = null; persist(); renderStops(); renderResult(); } }
@@ -2313,7 +2327,7 @@
       closeSheet();
       stops.push({ id: uid(), query: poi.name, label: poi.name + (poi.addr ? ', ' + poi.addr : ''), lat: poi.lat, lon: poi.lon, status: 'ok', poi: poi.id, pk: null });
       Pois.list = Pois.list.filter(x => x !== poi);
-      persist(); plan(true);
+      persist(); plan(route && route.manual ? 'insert' : true);
       toast(`${poi.name} als Stopp eingefügt`);
     }
   });
@@ -2456,6 +2470,7 @@
     const bar = $('#map-bar');
     const progress = $('#map-progress');
     $('#map-depot').hidden = !Map_.full || !settings.depot;
+    $('#map-menu').hidden = !Map_.full || !route;
     if (!route || !Map_.full) { bar.hidden = true; progress.hidden = true; return; }
     const cur = currentIndex(), n = route.order.length;
     const s = cur !== -1 ? stopById(route.order[cur]) : settings.depot;
@@ -2522,8 +2537,10 @@
     } else if (stops.length) {
       dock.innerHTML = `<button class="dock-wide${planning ? ' loading' : ''}" id="dock-opt" ${pending || !okCount || planning ? 'disabled' : ''}>
           ${ICON.route}
-          ${pending ? 'Adressen werden gesucht …' : `Route optimieren (${okCount})`}</button>`;
+          ${pending ? 'Adressen werden gesucht …' : `Route optimieren (${okCount})`}</button>
+        <button class="dock-btn ghost dock-keep" id="dock-keep" ${pending || !okCount || planning ? 'disabled' : ''} aria-label="Ohne Optimierung starten" title="Reihenfolge wie eingegeben">${ICON.list}<span>Wie<br>eingegeben</span></button>`;
       $('#dock-opt').onclick = () => plan(true);
+      $('#dock-keep').onclick = () => plan('keep');
       dock.hidden = false;
     } else dock.hidden = true;
     document.body.classList.toggle('has-dock', !dock.hidden);
@@ -2952,7 +2969,7 @@
     persist(); closeSettings(); renderStops(); renderResult();
     loadIndex(false);
     if (matchedAddress) runGeocoding();
-    if (JSON.stringify([settings.depot && [settings.depot.lat, settings.depot.lon], settings.roundtrip, settings.area || [], settings.deliveryStreets || []]) !== before && route) { toast('Gespeichert – Route wird neu berechnet'); plan(true); }
+    if (JSON.stringify([settings.depot && [settings.depot.lat, settings.depot.lon], settings.roundtrip, settings.area || [], settings.deliveryStreets || []]) !== before && route) { toast('Gespeichert – Route wird neu berechnet'); plan(route.manual ? 'keep' : true); }
     else { toast('Gespeichert'); Pois.key = ''; Pois.refresh(); }
   };
   $('#s-transfer').onclick = shareSetup;

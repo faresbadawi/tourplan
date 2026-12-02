@@ -162,6 +162,9 @@
             <svg viewBox="0 0 24 24"><path d="M4 19c4-10 12-4 16-14"/><circle cx="4" cy="19" r="2"/><circle cx="20" cy="5" r="2"/></svg>
             Route optimieren
           </button>
+          <button class="btn ghost wide" id="keep-order-btn" title="Für Listen, die schon richtig sortiert sind, z. B. DHL-Sortierfolge">
+            Ohne Optimierung – Reihenfolge wie eingegeben
+          </button>
         </section>
 
         <!-- Ergebnis -->
@@ -198,6 +201,7 @@
             <button class="map-fab zoomstop" id="map-zoom" aria-label="Zum nächsten Stopp zoomen an/aus"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span>Stopp</span></button>
             <button class="map-fab depot" id="map-depot" aria-label="Zum Depot" hidden><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg></button>
             <button class="map-fab tilt" id="map-3d" aria-label="3D-Ansicht an/aus"><span>3D</span></button>
+            <button class="map-fab menu" id="map-menu" aria-label="Tour-Menü" hidden><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
             <button class="map-fab layers" id="map-layers" aria-label="Kartenstil wechseln"><svg viewBox="0 0 24 24"><path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="m2.5 12.5 9.5 5 9.5-5"/><path d="m2.5 16.5 9.5 5 9.5-5" opacity=".5"/></svg></button>
             <button class="poi-chip" id="poi-chip" hidden></button>
             <div class="map-bar" id="map-bar" hidden></div>
