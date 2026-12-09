@@ -1012,7 +1012,9 @@
       let fixedFrom = null;
       const fx = !picked.has(query) && applyFix(query);                  // früher selbst korrigiert → gleich übernehmen
       if (fx) { fixedFrom = query; query = fx; }
-      const auto = !fx && !picked.has(query) && Geo.streetAuto(query);          // eindeutiger Verhörer im Zustellgebiet → gleich richtig schreiben
+      const lf = !fx && !picked.has(query) && Geo.listFix(query);              // Verhörer → passende Straße aus deiner DHL-Liste
+      if (lf) { fixedFrom = query; query = lf.line; }
+      const auto = !fx && !lf && !picked.has(query) && Geo.streetAuto(query);   // eindeutiger Verhörer im Zustellgebiet → gleich richtig schreiben
       if (auto) { fixedFrom = query; query = auto; }
       let ask = null;
       if (!Geo.hasPlaceIn(query)) {                 // Ort aus Auswahl, Gelerntem oder Straßenverzeichnis ergänzen
@@ -1058,6 +1060,11 @@
     return added;
   }
 
+  /** Straßenliste vorhanden, aber diese Straße steht nicht drin? */
+  function notInList(s) {
+    if (!s || s.poi || !Geo.hasList()) return false;
+    const st = Geo.parseQuery(s.query).street; return !!st && !Geo.inStreetList(st);
+  }
   /** Merken, in welchem Ort eine Straße gemeint ist (bei gleichnamigen Straßen) */
   /** Verhörer/Tippfehler einmal korrigiert → beim nächsten Mal gleich richtig (nur, wenn die alte Straße unbekannt war) */
   function rememberFix(oldQuery, newQuery, wasBad) {
@@ -1262,7 +1269,7 @@
     $('#stop-list').innerHTML = list.map((s, idx) => {
       const cls = s.status === 'ok' ? 'ok' : s.status;
       const state = s.status === 'ok' ? ICON.ok : s.status === 'err' ? ICON.warn : '';
-      const sub = s.status === 'ok' ? esc(s.label) + (s.approx ? ' · Hausnr. ungefähr' : '') + (s.outside ? ` <span class="tag-out">außerhalb</span>` : '') + (s.fixedFrom ? `<br><span class="fixed-note">korrigiert aus „${esc(s.fixedFrom)}“</span>` : '')
+      const sub = s.status === 'ok' ? esc(s.label) + (s.approx ? ' · Hausnr. ungefähr' : '') + (s.outside ? ` <span class="tag-out">außerhalb</span>` : '') + (s.fixedFrom ? `<br><span class="fixed-note">korrigiert aus „${esc(s.fixedFrom)}“</span>` : '') + (notInList(s) ? ` <span class="tag-out">nicht in deiner Liste</span>` : '')
         : s.status === 'ask' ? 'Diese Straße gibt es mehrmals – welcher Ort?'
         : s.status === 'err' ? (s.alts ? 'Straße unbekannt – meintest du:' : 'Nicht gefunden – antippen und Ort ergänzen') : 'Suche …';
       if (editingId === s.id) return `<li class="stop editing" data-id="${s.id}">${editorHtml(s)}</li>`;
@@ -1473,6 +1480,17 @@
       dictTarget.value = (dictBase.trim() ? dictBase.replace(/\s*$/, '\n') : '') + parsed + (parsed ? '\n' : '');
       dictTarget.scrollTop = dictTarget.scrollHeight;
     },
+    /** Unter mehreren erkannten Deutungen die nehmen, deren Straßen am besten zu deiner Liste / deinem Gebiet passen */
+    pick(alts) {
+      const score = t => parseText(t).reduce((a, line) => {
+        const q = Speech.parseLine(line).query, st = Geo.parseQuery(q).street; if (!st) return a;
+        if (Geo.hasList()) return a + (Geo.inStreetList(st) ? 3 : Geo.listFix(q) ? 1 : -1);
+        return a + (Geo.streetLookup(q, settings.depot) ? 2 : 0);
+      }, 0);
+      let best = alts[0], bs = score(best);
+      alts.slice(1).forEach(t => { const sc = score(t); if (sc > bs) { bs = sc; best = t; } });
+      return best;
+    },
     onInterim(t) { $('#interim').textContent = t; $('#q-interim').textContent = t; },
     onState(on) {
       $('#mic-btn').classList.toggle('live', on && dictTarget === $('#addr-input'));
@@ -1528,9 +1546,10 @@
     $('#q-added').insertAdjacentHTML('afterbegin', added.map(s => {
       if (s.status === 'ask') return `<li data-qid="${s.id}">${ICON.warn}<span>${esc(s.query)}<small>gibt es mehrmals – welcher Ort?</small></span>${pkPill(s)}
         <div class="sim-list q">${s.ask.map(a => `<button type="button" data-qask="${esc(a.place)}"><b>${esc(a.place)}</b><span>${a.inArea ? 'dein Gebiet' : 'außerhalb'}</span></button>`).join('')}</div></li>`;
-      const known = Geo.streetLookup(s.query, settings.depot) || Geo.addrLookup(s.query, settings.depot);
-      const sim = known ? [] : Geo.similarStreets(s.fixedFrom || s.query, settings.depot, 4).filter(x => !x.exact);
-      return `<li data-qid="${s.id}">${known ? ICON.check : ICON.warn}<span>${esc(s.query)}${s.fixedFrom ? `<small class="fixed-note">korrigiert aus „${esc(s.fixedFrom)}“</small>` : ''}</span>${pkPill(s)}
+      const off = notInList(s);
+      const known = !off && (Geo.hasList() || Geo.streetLookup(s.query, settings.depot) || Geo.addrLookup(s.query, settings.depot));
+      const sim = known ? [] : off ? Geo.listSimilar(s.fixedFrom || s.query, 4) : Geo.similarStreets(s.fixedFrom || s.query, settings.depot, 4).filter(x => !x.exact);
+      return `<li data-qid="${s.id}">${known ? ICON.check : ICON.warn}<span>${esc(s.query)}${s.fixedFrom ? `<small class="fixed-note">korrigiert aus „${esc(s.fixedFrom)}“</small>` : ''}${off ? '<small class="warn-note">Nicht in deiner Straßenliste – meintest du:</small>' : ''}</span>${pkPill(s)}
         ${sim.length ? `<div class="sim-list q">${sim.map(x => `<button type="button" data-qsim="${esc(x.line)}"><b>${esc(x.street)}</b><span>${esc(x.place)}</span></button>`).join('')}</div>` : ''}</li>`;
     }).join(''));
     if (navigator.vibrate) navigator.vibrate(15);

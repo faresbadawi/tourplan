@@ -457,10 +457,62 @@
   let listNames = new Set(), listPairs = new Set(), listPlaced = new Set();
   const setStreetList = l => {
     l = (l || []).filter(x => x && x.street);
+    listRaw = l;
     listNames = new Set(l.map(x => norm(x.street)));
     listPairs = new Set(l.filter(x => x.place).map(x => norm(x.street) + '|' + norm(x.place)));
     listPlaced = new Set(l.filter(x => x.place).map(x => norm(x.street)));
   };
+  let listRaw = [];
+  /** Verhörer direkt gegen DEINE Straßenliste korrigieren – unabhängig vom Straßenverzeichnis.
+      Vergleicht Schreibweise, Klang (Kölner Phonetik), abgeschnittene und zusammengezogene Namen.
+      → { line, street, place, sure } oder null */
+  function listFix(query) {
+    if (!listRaw.length) return null;
+    const parsed = parseQuery(query), want = norm(parsed.street || '');
+    if (want.length < 3) return null;
+    if (listNames.has(want)) {                         // steht drin, nur anders geschrieben („Linden Weg“, „Hauptstr“) → Schreibweise der Liste
+      const e = listRaw.find(x => norm(x.street) === want);
+      if (!e || e.street === parsed.street) return null;
+      const pls = [...new Set(listRaw.filter(x => norm(x.street) === want && x.place).map(x => x.place))];
+      const place = parsed.city ? '' : pls.length === 1 ? pls[0] : '';
+      return { line: [[e.street, parsed.housenumber].filter(Boolean).join(' '), parsed.city || place].filter(Boolean).join(', '), street: e.street, place, sure: true };
+    }
+    const wph = koeln(want), wst = stem(want), wps = koeln(wst);
+    const scored = [];
+    const seen = new Set();
+    for (const e of listRaw) {
+      const k = norm(e.street); if (seen.has(k + '|' + norm(e.place || ''))) continue; seen.add(k + '|' + norm(e.place || ''));
+      const len = Math.max(k.length, want.length), max = Math.max(2, Math.round(len * .4));
+      const d = lev(want, k, max);
+      let sc = d <= max ? d / len * 10 : 99;                                   // 0 = gleich, ~4 = 40 % anders
+      const kph = koeln(k), kst = stem(k), kps = koeln(kst);
+      if (kph === wph) sc = Math.min(sc, .8);                                   // klingt gleich
+      else if (kps === wps && wps.length >= 2) sc = Math.min(sc, 1.6);          // Namensteil klingt gleich, Endung anders („-weg“/„-straße“)
+      else { const pd = lev(wph, kph, 2); if (pd <= 1 && wph.length >= 3) sc = Math.min(sc, 2.4 + pd); }
+      if (wst.length >= 4 && (kst.startsWith(wst) || wst.startsWith(kst))) sc = Math.min(sc, 1.8);   // abgeschnitten / Endung fehlt
+      if (wst.length >= 5 && kst.includes(wst)) sc = Math.min(sc, 2.2);
+      if (parsed.city && e.place && norm(e.place).includes(norm(parsed.city).replace(/^\d{5}/, ''))) sc -= .5;
+      if (sc < 4.2) scored.push({ sc, e, k });
+    }
+    if (!scored.length) return null;
+    scored.sort((a, b) => a.sc - b.sc);
+    const best = scored[0], other = scored.find(x => x.k !== best.k);
+    const gap = other ? other.sc - best.sc : 9;
+    if (best.sc > 3.2 || gap < .6) return null;                                // nicht eindeutig genug → lieber nachfragen
+    const places = [...new Set(scored.filter(x => x.k === best.k && x.e.place).map(x => x.e.place))];
+    const place = parsed.city ? '' : places.length === 1 ? places[0] : '';
+    const line = [[best.e.street, parsed.housenumber].filter(Boolean).join(' '), parsed.city || place].filter(Boolean).join(', ');
+    return { line, street: best.e.street, place, sure: best.sc <= 1.8 && gap >= 1 };
+  }
+  /** Kandidaten aus der Straßenliste für eine unbekannte Straße (für die Auswahl) */
+  function listSimilar(query, limit = 4) {
+    if (!listRaw.length) return [];
+    const parsed = parseQuery(query), want = norm(parsed.street || ''); if (want.length < 3) return [];
+    const wph = koeln(want);
+    return listRaw.map(e => { const k = norm(e.street), d = lev(want, k, 20) / Math.max(k.length, want.length) * 10; return { e, sc: koeln(k) === wph ? Math.min(d, .8) : d }; })
+      .sort((a, b) => a.sc - b.sc).filter((x, i, a) => a.findIndex(y => norm(y.e.street) === norm(x.e.street) && y.e.place === x.e.place) === i).slice(0, limit)
+      .map(({ e }) => ({ street: e.street, place: e.place || '', line: [[e.street, parsed.housenumber].filter(Boolean).join(' '), e.place].filter(Boolean).join(', ') }));
+  }
   // Straße steht in der Liste – mit Ort, falls dort einer angegeben ist
   const inList = x => listNames.has(x.k) && (!listPlaced.has(x.k) || listPairs.has(x.k + '|' + norm(x.p)));
   /** Straßennamen aus einer eingefügten Liste dem Verzeichnis zuordnen → [{name, hits:[{street, place, inArea}]}] */
@@ -803,5 +855,5 @@
     }
   }
 
-  window.Geo = { setKeys, setStreetList, matchStreetNames, inStreetList: name => listNames.has(norm(name)), hereTest: k => { const o = hereKey; hereKey = k; return here('Berlin', null, { limit: 1 }).finally(() => { hereKey = o; }); }, tomtomTest: k => { const o = ttKey; ttKey = k; return tomtom('Berlin', null, { limit: 1 }).finally(() => { ttKey = o; }); }, geocode, reverse, matrix, route, haversine, suggest, remember, openState, postPoints, candidates, loadStreets, streetCount, streetSuggest, streetLookup, streetFix, streetNames: () => streets ? streets.list.map(x => ({ n: x.n, p: x.p, a: inArea(x) })).sort((a, b) => b.a - a.a) : [], streetAuto, similarStreets, streetPlaces, placesInCircle, streetsCover, loadAddresses, addrCount, addrLookup, addrPlaces, koeln, setArea, places, placeAt, isOutside, hasPlaceIn, parseQuery, norm };
+  window.Geo = { setKeys, setStreetList, matchStreetNames, listFix, listSimilar, hasList: () => listRaw.length > 0, inStreetList: name => listNames.has(norm(name)), hereTest: k => { const o = hereKey; hereKey = k; return here('Berlin', null, { limit: 1 }).finally(() => { hereKey = o; }); }, tomtomTest: k => { const o = ttKey; ttKey = k; return tomtom('Berlin', null, { limit: 1 }).finally(() => { ttKey = o; }); }, geocode, reverse, matrix, route, haversine, suggest, remember, openState, postPoints, candidates, loadStreets, streetCount, streetSuggest, streetLookup, streetFix, streetNames: () => streets ? streets.list.map(x => ({ n: x.n, p: x.p, a: inArea(x) })).sort((a, b) => b.a - a.a) : [], streetAuto, similarStreets, streetPlaces, placesInCircle, streetsCover, loadAddresses, addrCount, addrLookup, addrPlaces, koeln, setArea, places, placeAt, isOutside, hasPlaceIn, parseQuery, norm };
 })();

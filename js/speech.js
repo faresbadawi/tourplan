@@ -153,9 +153,9 @@
   }
 
   class Dictation {
-    constructor({ onFinal, onInterim, onState, onError, onEnd }) {
+    constructor({ onFinal, onInterim, onState, onError, onEnd, pick }) {
       this.supported = !!SR;
-      this.cb = { onFinal, onInterim, onState, onError, onEnd };
+      this.cb = { onFinal, onInterim, onState, onError, onEnd, pick };
       this.active = false;
     }
     toggle() { this.active ? this.stop() : this.start(); }
@@ -165,11 +165,15 @@
       r.lang = 'de-DE';
       r.continuous = true;
       r.interimResults = true;
+      r.maxAlternatives = 5;              // mehrere Deutungen → die App nimmt die, deren Straßen in deiner Liste stehen
       r.onresult = e => {
         let interim = '';
         for (let i = e.resultIndex; i < e.results.length; i++) {
           const res = e.results[i];
-          if (res.isFinal) this.cb.onFinal(res[0].transcript.trim());
+          if (res.isFinal) {
+            const alts = []; for (let k = 0; k < res.length; k++) { const t = (res[k].transcript || '').trim(); if (t && !alts.includes(t)) alts.push(t); }
+            this.cb.onFinal(this.cb.pick && alts.length > 1 ? this.cb.pick(alts) : (alts[0] || res[0].transcript.trim()));
+          }
           else interim += res[0].transcript;
         }
         this.cb.onInterim(interim);
