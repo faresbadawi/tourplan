@@ -467,7 +467,7 @@
         .setLngLat(this.p).setHTML(this.popHtml).addTo(map.gl);
       map.openPop = this; this.fire('popupopen');
       this.pp.on('close', () => { if (map.openPop === this) map.openPop = null; this.fire('popupclose'); });
-      if (!noPan) map.keepVisible(this.p, o.padTop || 80, o.padBottom || 200);
+      if (!noPan) map.keepVisible(this.p, o.padTop || 80, o.padBottom || 200, this.pp.getElement());
     }
     closePopup() { if (this.pp) this.pp.remove(); this.pp = null; }
     addTo(owner) {
@@ -508,7 +508,14 @@
       try { this.gl.fitBounds(b, { padding: { top: pd + P.top, bottom: pd + P.bottom, left: pd + P.left, right: pd + P.right }, maxZoom: o.maxZoom || 17, duration: 0, bearing: this.gl.getBearing(), pitch: this.gl.getPitch() }); } catch (_) {}
     }
     /** Pop-up nicht unter Leisten verstecken */
-    keepVisible(ll, top, bottom) {
+    keepVisible(ll, top, bottom, el) {
+      if (el) {                                       // echte Größe des Fensters → so verschieben, dass es ganz frei liegt
+        const c = this.gl.getContainer().getBoundingClientRect(), r = el.getBoundingClientRect();
+        const dy = r.top - c.top < top ? r.top - c.top - top : r.bottom - c.top > c.height - bottom ? r.bottom - c.top - (c.height - bottom) : 0;
+        const dx = r.left - c.left < 8 ? r.left - c.left - 8 : r.right - c.left > c.width - 8 ? r.right - c.left - (c.width - 8) : 0;
+        if (dx || dy) this.gl.panBy([dx, dy], { duration: 300 });
+        return;
+      }
       const pt = this.gl.project(ll), H = this.gl.getContainer().clientHeight, W = this.gl.getContainer().clientWidth;
       const need = pt.y - 160 < top ? pt.y - 160 - top : pt.y > H - bottom ? pt.y - (H - bottom) : 0;
       const half = 120, side = pt.x - half < 8 ? pt.x - half - 8 : pt.x + half > W - 8 ? pt.x + half - (W - 8) : 0;   // nicht links/rechts abschneiden
@@ -565,7 +572,6 @@
       const gl = this.map && this.map.gl; if (!gl) return;
       const tilted = gl.getPitch() > 5 || Math.abs(gl.getBearing()) > 2;
       gl.easeTo(tilted ? { pitch: 0, bearing: 0, duration: 600 } : { pitch: 60, zoom: Math.max(gl.getZoom(), 16.5), duration: 700 });
-      settings.map3d = !tilted; persist();
       if (!tilted) toast('3D: mit zwei Fingern hoch/runter wischen = neigen, drehen = drehen', 3200);
     },
     sync3d() { const gl = this.map && this.map.gl; const b = $('#map-3d'); if (gl && b) b.classList.toggle('on', gl.getPitch() > 5); },
@@ -610,12 +616,20 @@
           const cls = route.done[id] === 'skip' ? 'done skipped' : route.done[id] ? 'done' : (i === cur ? 'current' : '');
           const pk = s.pk || 1;
           const parts = s.label.split(','), street = parts[0], town = parts.slice(1, 3).join(',').replace(/\b\d{5}\b\s*/, '').trim();
-          const zi = route.done[id] ? null : zoneIdx(id);
+          const zi = route.done[id] || !zonesOnMap() ? null : zoneIdx(id);
+          const st0 = route.done[id] === 'skip' ? 'skip' : route.done[id] ? 'done' : 'open';
+          const pq = s.poi ? null : Geo.parseQuery(s.query);
+          const pStreet = s.poi ? street : (pq.street || street), pHn = pq && pq.housenumber ? pq.housenumber : '';
           const badges = `<i class="ppk" title="${pk} Paket${pk === 1 ? '' : 'e'}">${pk}</i>${zi != null ? `<i class="pz" style="--zc:${ZONE_COLORS[zi]}" title="Bereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</i>` : ''}`;
-          const mk = this.pin(s, i + 1 + badges, cls).bindPopup(`<div class="pq" title="${esc(street)}${town ? ', ' + esc(town) : ''}">
-            <div class="pq-row"><span class="pq-pk" title="${pk} Paket${pk === 1 ? '' : 'e'}">${ICON.box}<b>${pk}</b></span>${zi != null ? `<span class="pq-zone" style="--zc:${ZONE_COLORS[zi]}" title="Bereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</span>` : ''}</div>
-            <div class="pq-row">${route.done[id] ? '' : `<button type="button" class="pq-b ok" data-pin-done="${id}" aria-label="Erledigt">${ICON.check}</button><button type="button" class="pq-b skip" data-pin-skip="${id}" aria-label="Überspringen">${ICON.skip}</button>`}<button type="button" class="pq-b list" data-pin-focus="${id}" aria-label="In der Liste zeigen">${ICON.list}</button></div></div>`,
-            { offset: { bottom: [0, -64], top: [0, 6], left: [22, -34], right: [-22, -34], 'bottom-left': [0, -64], 'bottom-right': [0, -64], 'top-left': [0, 6], 'top-right': [0, 6] }, className: 'pin-popup pq-popup', anchor: 'bottom', padTop: this.full ? 80 : 10, padBottom: this.full && !wide() ? 200 : 16, maxWidth: 300 })
+          // Fenster am Punkt: breit statt hoch – links Straße klein, rechts Pakete und Knöpfe; erledigte lassen sich wieder öffnen
+          const acts = st0 === 'open'
+            ? `<button type="button" class="pq-b ok" data-pin-done="${id}" aria-label="Erledigt">${ICON.check}</button><button type="button" class="pq-b skip" data-pin-skip="${id}" aria-label="Überspringen">${ICON.skip}</button>`
+            : `<button type="button" class="pq-b undo" data-pin-${st0 === 'skip' ? 'skip' : 'done'}="${id}" aria-label="Wieder offen" title="Wieder offen">${ICON.undo}</button>`;
+          const mk = this.pin(s, i + 1 + badges, cls + (zi == null ? ' nozone' : '')).bindPopup(`<div class="pq pq-wide ${st0}">
+            <div class="pq-txt"><b>${esc(pStreet)}${pHn ? ` <em>${esc(pHn)}</em>` : ''}</b><small>${i + 1}. Stopp${town ? ' · ' + esc(town) : ''}${st0 === 'done' ? ' · erledigt' : st0 === 'skip' ? ' · übersprungen' : ''}</small></div>
+            <span class="pq-pk" title="${pk} Paket${pk === 1 ? '' : 'e'}">${ICON.box}<b>${pk}</b></span>${zi != null ? `<span class="pq-zone" style="--zc:${ZONE_COLORS[zi]}" title="Bereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</span>` : ''}
+            ${acts}<a class="pq-b go" href="${navUrl(s)}" target="_blank" rel="noopener" aria-label="Navigieren">${ICON.nav}</a><button type="button" class="pq-b list" data-pin-focus="${id}" aria-label="In der Liste zeigen">${ICON.list}</button></div>`,
+            { offset: { bottom: [0, -64], top: [0, 6], left: [22, -34], right: [-22, -34], 'bottom-left': [0, -64], 'bottom-right': [0, -64], 'top-left': [0, 6], 'top-right': [0, 6] }, className: 'pin-popup pq-popup', anchor: 'bottom', padTop: this.full && !wide() ? 350 : this.full ? 80 : 10, padBottom: this.full && !wide() ? 200 : 16, maxWidth: 420 })
             .on('popupopen', () => { if (!this.rendering) this.popId = id; }).on('popupclose', () => { if (!this.rendering) this.popId = null; }).addTo(this.layers);
           if (this.popId === id) this.reopen = mk;
           this.pinEls[id] = mk.getElement().querySelector('.pin');
@@ -665,15 +679,21 @@
       const cur = currentIndex(); if (cur === -1) return { done: G, todo: [] };
       const idx = this.stopIdx();
       const lo = cur > 0 ? idx[cur - 1] : 0, hi = idx[cur];
-      let k = lo, me = null;
+      let k = lo, cut = null;
       const pos = Me.pos && Date.now() - (Me.pos.t || 0) < 60000 ? Me.pos : null;
-      if (pos && hi > lo) {                     // Standort auf das Stück bis zum nächsten Stopp legen
-        let bd = Infinity, bj = lo;
-        for (let j = lo; j <= hi; j++) { const d = Geo.haversine(G[j][0], G[j][1], pos.lat, pos.lon); if (d < bd) { bd = d; bj = j; } }
-        if (bd < 150) { k = bj; me = [pos.lat, pos.lon]; }
+      if (pos && hi > lo) {                     // Standort auf das Straßenstück bis zum nächsten Stopp projizieren (keine Luftlinie zum Auto)
+        const kx = Math.cos(pos.lat * Math.PI / 180);
+        let bd = Infinity;
+        for (let j = lo; j < hi; j++) {
+          const ax = G[j][1] * kx, ay = G[j][0], bx = G[j + 1][1] * kx, by = G[j + 1][0], px = pos.lon * kx, py = pos.lat;
+          const L = (bx - ax) ** 2 + (by - ay) ** 2, t = L ? Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / L)) : 0;
+          const q = [ay + t * (by - ay), (ax + t * (bx - ax)) / kx], d = Geo.haversine(q[0], q[1], pos.lat, pos.lon);
+          if (d < bd) { bd = d; k = j; cut = q; }
+        }
+        if (bd > 60) { k = lo; cut = null; }    // nicht auf der Route → Linie ab dem letzten Stopp
       }
-      const done = G.slice(0, k + 1), todo = G.slice(k);
-      if (me) { done.push(me); todo.unshift(me); }
+      const done = G.slice(0, k + 1), todo = G.slice(k + (cut ? 1 : 0));
+      if (cut) { done.push(cut); todo.unshift(cut); }
       return { done, todo };
     },
     /** Vektorkarte: Route unter die Straßennamen legen, damit Namen und Hausnummern lesbar bleiben */
@@ -712,11 +732,29 @@
           // vor dir: kräftiges Blau mit Rand · gefahren: Grau
           gl.setPaintProperty('tp-route-case', 'line-color', dark ? '#000' : '#fff');
           gl.setPaintProperty('tp-route-line', 'line-color', accent);
+          // Ohne Routendienst ist die Linie nur Luftlinie von Stopp zu Stopp → dünn gestrichelt, damit sie nicht wie ein Weg aussieht
+          const straight = !!route && !!geom && geom.length <= route.order.length + 2;
+          gl.setPaintProperty('tp-route-line', 'line-dasharray', straight ? [1.2, 1.6] : [1, 0]);
+          gl.setPaintProperty('tp-route-line', 'line-opacity', straight ? .55 : .95);
+          gl.setPaintProperty('tp-route-case', 'line-opacity', straight ? 0 : .6);
+          if (straight) this.fixGeometry();
           gl.setPaintProperty('tp-route-done', 'line-color', dark ? '#6B7689' : '#9AA3B2');
         } catch (e) { console.warn('Route in Vektorkarte:', e); }
       };
       const tryRun = n => { if (gl.isStyleLoaded()) run(); else if (n < 80) setTimeout(() => tryRun(n + 1), 250); };
       tryRun(0);
+    },
+    /** Route war nur Luftlinie (Routendienst nicht erreichbar) → später im Hintergrund die echten Straßen nachladen */
+    async fixGeometry() {
+      if (!route || this._fixing || !navigator.onLine || Date.now() - (this._fixT || 0) < 60000) return;
+      this._fixing = true; this._fixT = Date.now();
+      try {
+        const pts = [settings.depot, ...route.order.map(stopById).filter(Boolean), ...(route.roundtrip ? [settings.depot] : [])];
+        const R = await Geo.route(pts);
+        if (R.source === 'osrm' && route && route.order.length + (route.roundtrip ? 2 : 1) === pts.length) {
+          route.geometry = R.geometry; route.legs = R.legs; this._idxKey = null; persist(); this.render();
+        }
+      } catch (_) {} finally { this._fixing = false; }
     },
     /** Bei neuer Position nur die Linie nachziehen (höchstens alle 3 s) */
     progress() {
@@ -795,8 +833,8 @@
       $('#map-tap').hidden = !inline;
       if (!this.map) return;
       ['dragging', 'touchZoom', 'scrollWheelZoom', 'doubleClickZoom'].forEach(h => this.map[h][inline ? 'disable' : 'enable']());
-      if (inline && this.map.gl.getPitch() > 0) this.map.gl.jumpTo({ pitch: 0, bearing: 0 });       // klein: immer flach und genordet
-      else if (!inline && settings.map3d && this.full) setTimeout(() => this.map.gl.easeTo({ pitch: 55, duration: 500 }), 400);
+      // klein und beim Öffnen des Vollbilds: immer flach (2D) und genordet – 3D nur über den 3D-Knopf
+      if ((inline || this.full) && (this.map.gl.getPitch() > 0 || this.map.gl.getBearing() !== 0)) this.map.gl.jumpTo({ pitch: 0, bearing: 0 });
       this.sync3d();
     },
   };
@@ -1114,6 +1152,8 @@
     route: '<svg viewBox="0 0 24 24"><path d="M4 19c4-10 12-4 16-14"/><circle cx="4" cy="19" r="2"/><circle cx="20" cy="5" r="2"/></svg>',
     flag: '<svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h12l-2.5 4L17 12H5"/></svg>',
     skip: '<svg viewBox="0 0 24 24"><path d="M5 5.5v13l9.5-6.5zM19 5.5v13"/></svg>',
+    undo: '<svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
+    mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
     list: '<svg viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.5" cy="6.5" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="17.5" r="1.2"/></svg>',
     road: '<svg viewBox="0 0 24 24"><path d="M8 3 4 21M16 3l4 18M12 4v3M12 11v3M12 18v2"/></svg>',
     clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
@@ -2001,6 +2041,8 @@
   }
   /** Ladebereich (0 = A …) eines Stopps, wenn ein Fahrzeug gewählt ist */
   const zoneIdx = id => (settings.vehicle && route ? loadZones(settings.zoneN || 3).zoneOf[id] : null);
+  /** Ladebereich (A, B, C …) an den Blasen und in der Leiste zeigen? (Einstellungen → Darstellung & Karte) */
+  function zonesOnMap() { return settings.zonesOnMap !== false; }
   const zoneChip = id => {
     if (!settings.vehicle || settings.zonesInList === false || !route) return '';
     const z = loadZones(settings.zoneN || 3).zoneOf[id]; if (z == null) return '';
@@ -2236,6 +2278,51 @@
       <button class="menu-item danger" data-menu="end">${ICON.del}<span><b>Tour verwerfen</b><small>Alle Stopps löschen, nichts speichern</small></span></button>
     </div>`);
   }
+  /* ---------- Stopp-Liste im Vollbild: alles von der Karte aus bedienen, auch erledigte Stopps wieder öffnen ---------- */
+  let stopListFilter = 'all';
+  function renderStopList() {
+    const box = $('#stoplist-body'); if (!route) { $('#stoplist').hidden = true; return; }
+    const cur = currentIndex(), ids = route.order;
+    const nDone = ids.filter(id => route.done[id]).length;
+    $('#stoplist-tabs').innerHTML = [['all', `Alle ${ids.length}`], ['open', `Offen ${ids.length - nDone}`], ['done', `Erledigt ${nDone}`]]
+      .map(([k, t]) => `<button data-slf="${k}" aria-pressed="${stopListFilter === k}">${t}</button>`).join('');
+    box.innerHTML = ids.map((id, i) => {
+      const s = stopById(id); if (!s) return '';
+      const st = route.done[id] === 'skip' ? 'skip' : route.done[id] ? 'done' : 'open';
+      if (stopListFilter === 'open' && st !== 'open') return '';
+      if (stopListFilter === 'done' && st === 'open') return '';
+      const pq = s.poi ? null : Geo.parseQuery(s.query);
+      const street = s.poi ? s.label.split(',')[0] : (pq.street || s.label.split(',')[0]);
+      const parts = (s.label || '').split(',').map(t => t.trim());
+      const town = (parts.find(t => /\b\d{5}\b/.test(t)) || (parts.length > 1 ? parts[parts.length - 1] : '')).replace(/\b\d{5}\b\s*/, '').trim();
+      const pk = s.pk || 1;
+      return `<li class="sl-row ${st}${i === cur ? ' current' : ''}" data-sl="${id}">
+        <span class="sl-num">${i + 1}</span>
+        <span class="sl-txt"><b>${esc(street)}${pq && pq.housenumber ? ` <em>${esc(pq.housenumber)}</em>` : ''}</b><small>${[town, pk + (pk === 1 ? ' Paket' : ' Pakete'), st === 'done' ? 'erledigt' : st === 'skip' ? 'übersprungen' : ''].filter(Boolean).join(' · ')}</small></span>
+        ${st === 'open' ? `<button class="sl-b ok" data-done="${id}" aria-label="Erledigt">${ICON.check}</button>`
+          : `<button class="sl-b undo" data-${st === 'skip' ? 'skip' : 'done'}="${id}" aria-label="Wieder offen">${ICON.undo}<span>Wieder offen</span></button>`}
+        <a class="sl-b go" href="${navUrl(s)}" target="_blank" rel="noopener" aria-label="Navigieren">${ICON.nav}</a>
+      </li>`;
+    }).join('') || '<li class="sl-empty">Keine Stopps in dieser Ansicht</li>';
+  }
+  function openStopList() {
+    if (!route) return;
+    stopListFilter = 'all'; renderStopList(); $('#stoplist').hidden = false;
+    const cur = $('#stoplist-body .current'); if (cur) cur.scrollIntoView({ block: 'center' });
+  }
+  $('#map-list').onclick = openStopList;
+  $('#map-mic').onclick = openQuick;
+  $('#stoplist-close').onclick = () => { $('#stoplist').hidden = true; };
+  $('#stoplist').addEventListener('click', e => {
+    if (e.target.id === 'stoplist') { $('#stoplist').hidden = true; return; }
+    const f = e.target.closest('[data-slf]'); if (f) { stopListFilter = f.dataset.slf; renderStopList(); return; }
+    if (e.target.closest('a,button')) return;
+    const row = e.target.closest('[data-sl]'); if (!row) return;
+    const s = stopById(row.dataset.sl); if (!s) return;
+    $('#stoplist').hidden = true;
+    Map_.flyTo(s, 17.5, .8); Map_.popId = s.id; setTimeout(() => Map_.render(), 900);
+  });
+
   /* Straßen-Vorrang: Straßen immer zuerst oder zuletzt fahren (bleibt gespeichert, gilt für jede Tour) */
   const PRIO_LABEL = { first: 'Zuerst', '': 'Normal', last: 'Zuletzt' };
   function tourStreets() {
@@ -2471,6 +2558,9 @@
     const progress = $('#map-progress');
     $('#map-depot').hidden = !Map_.full || !settings.depot;
     $('#map-menu').hidden = !Map_.full || !route;
+    $('#map-mic').hidden = !Map_.full || !settings.depot;
+    $('#map-list').hidden = !Map_.full || !route;
+    if (!$('#stoplist').hidden) renderStopList();
     if (!route || !Map_.full) { bar.hidden = true; progress.hidden = true; return; }
     const cur = currentIndex(), n = route.order.length;
     const s = cur !== -1 ? stopById(route.order[cur]) : settings.depot;
@@ -2493,8 +2583,9 @@
     const sub = cur !== -1 ? [town, fmtDur(route.legs[cur].dur), s.pk ? pkLabel(s.pk) : ''].filter(Boolean).join(' · ') : `Alle ${n} Stopps erledigt`;
     const previous = cur > 0 ? stopById(route.order[cur - 1]) : null;
     const walkM = previous && s && Number.isFinite(s.lat) && Number.isFinite(s.lon) ? Math.round(Geo.haversine(previous.lat, previous.lon, s.lat, s.lon)) : Infinity;
-    const walkHint = previous && walkM <= 300 ? `<span class="mb-walk"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="4.5" r="1.8"/><path d="M10 21l2-6 3 3v3M8 12l2.5-4 3 1.5 2 3.5M12.5 15l-1-4"/></svg>Nur ${walkM} m – zu Fuß gehen</span>` : '';
-    const zi = cur !== -1 ? zoneIdx(s.id) : null;
+    const walkMax = settings.walkM == null ? 100 : +settings.walkM;
+    const walkHint = previous && walkMax > 0 && walkM <= walkMax ? `<span class="mb-walk"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="4.5" r="1.8"/><path d="M10 21l2-6 3 3v3M8 12l2.5-4 3 1.5 2 3.5M12.5 15l-1-4"/></svg>Nur ${walkM} m – zu Fuß gehen</span>` : '';
+    const zi = cur !== -1 && zonesOnMap() ? zoneIdx(s.id) : null;
     bar.innerHTML = `
       <div class="mb-top">${ringHtml}
       <button class="mb-info" id="mb-info"><span class="mb-street"><b>${esc(street)}</b>${house ? `<em class="mb-hn">${esc(house)}</em>` : ''}${zi != null ? `<span class="mb-zone" style="--zc:${ZONE_COLORS[zi]}" title="Ladebereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</span>` : ''}</span><span class="mb-sub">${esc(sub)}</span>${legend}${walkHint}</button></div>
@@ -2904,6 +2995,11 @@
     renderMapStyleChoices($('#s-mapstyle'));
     $('#s-meicon').innerHTML = Object.entries(ME_ICONS).map(([k, v]) => `<button data-mi="${k}" aria-pressed="${(settings.meIcon || 'arrow') === k}">${v.name.replace('Gelber ', '')}</button>`).join('');
     $('#s-meicon').onclick = e => { const b = e.target.closest('[data-mi]'); if (!b) return; settings.meIcon = b.dataset.mi; persist(); Me.redraw(); $('#s-meicon').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); };
+    $('#s-zonesmap').checked = zonesOnMap();
+    $('#s-zonesmap').onchange = e => { settings.zonesOnMap = e.target.checked; persist(); if (route) renderResult(); };
+    const walkNow = settings.walkM == null ? 100 : +settings.walkM;
+    $('#s-walk').innerHTML = [0, 30, 50, 100, 150, 200, 300].map(m => `<button data-walk="${m}" aria-pressed="${walkNow === m}">${m ? m + ' m' : 'Aus'}</button>`).join('');
+    $('#s-walk').onclick = e => { const b = e.target.closest('[data-walk]'); if (!b) return; settings.walkM = +b.dataset.walk; persist(); renderMapBar(); $('#s-walk').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); };
     renderAreaChips($('#s-area'));
     renderPrioSettings();
     editingDeliveryStreets = (settings.deliveryStreets || []).map(x => ({ street: x.street, place: x.place }));

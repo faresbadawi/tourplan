@@ -201,6 +201,8 @@
             <button class="map-fab zoomstop" id="map-zoom" aria-label="Zum nächsten Stopp zoomen an/aus"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span>Stopp</span></button>
             <button class="map-fab depot" id="map-depot" aria-label="Zum Depot" hidden><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg></button>
             <button class="map-fab tilt" id="map-3d" aria-label="3D-Ansicht an/aus"><span>3D</span></button>
+            <button class="map-fab fmic" id="map-mic" aria-label="Adressen hinzufügen (sprechen oder tippen)" hidden><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+            <button class="map-fab flist" id="map-list" aria-label="Alle Stopps" hidden><svg viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.5" cy="6.5" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="17.5" r="1.2"/></svg></button>
             <button class="map-fab menu" id="map-menu" aria-label="Tour-Menü" hidden><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
             <button class="map-fab layers" id="map-layers" aria-label="Kartenstil wechseln"><svg viewBox="0 0 24 24"><path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="m2.5 12.5 9.5 5 9.5-5"/><path d="m2.5 16.5 9.5 5 9.5-5" opacity=".5"/></svg></button>
             <button class="poi-chip" id="poi-chip" hidden></button>
@@ -282,6 +284,9 @@
           <span>Mein Tempo automatisch lernen<br><small id="s-pace-info"></small></span>
         </label>
         <button class="link" id="s-pace-reset" type="button" hidden>Gelerntes Tempo zurücksetzen</button>
+        <h3 class="mini">Fußweg-Hinweis</h3>
+        <p class="sheet-note">„Zu Fuß gehen“ erscheint in der Vollbild-Leiste, wenn der nächste Stopp höchstens so weit vom letzten entfernt ist.</p>
+        <div class="segmented" id="s-walk"></div>
         <label class="switch">
           <input type="checkbox" id="s-pois">
           <span class="track"><span class="thumb"></span></span>
@@ -296,6 +301,11 @@
         <div class="accent-row" id="s-accent"></div>
         <h3 class="mini">Kartenstil</h3>
         <div class="segmented" id="s-mapstyle"></div>
+        <label class="switch">
+          <input type="checkbox" id="s-zonesmap">
+          <span class="track"><span class="thumb"></span></span>
+          <span>Ladebereich (A, B, C …) an den Blasen zeigen<br><small>Aus: nur die Paketzahl, dafür größer</small></span>
+        </label>
         <h3 class="mini">Mein Standort auf der Karte</h3>
         <div class="segmented" id="s-meicon"></div>
         <label class="switch">
@@ -337,6 +347,18 @@
       </div>
 
       <div class="s-foot"><button class="btn primary wide" id="s-save">Speichern</button></div>
+    </div>
+  </div>
+
+  <!-- Stopp-Liste im Vollbild -->
+  <div class="sheet-backdrop" id="stoplist" hidden>
+    <div class="sheet stoplist" role="dialog" aria-modal="true" aria-labelledby="stoplist-title">
+      <div class="sheet-head">
+        <h2 id="stoplist-title">Stopps</h2>
+        <button class="btn ghost icon" id="stoplist-close" aria-label="Schließen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="segmented" id="stoplist-tabs"></div>
+      <ul class="sl-list" id="stoplist-body"></ul>
     </div>
   </div>
 

@@ -1468,3 +1468,66 @@ button, a, input, textarea, select, label { touch-action: manipulation; }
 .dock-keep[disabled] { opacity: .5; }
 .map-fab.menu { right: 12px; top: calc(292px + env(safe-area-inset-top)); }
 .map-wrap:not(.full) .map-fab.menu { display: none; }
+
+/* ================= Version 29 ================= */
+/* Erledigte Stopps: deutlich ausgegraut – bleiben aber antippbar */
+.gl-mk .pin.done { opacity: .42; filter: grayscale(1); transform: scale(.78); }
+.gl-mk .pin.done:hover, .gl-mk .pin.done:active { opacity: .8; }
+.route li.done .row-main { opacity: .45; filter: grayscale(1); }
+.route li.done.open .row-main, .route li.done .tray { opacity: 1; filter: none; }
+.route li.skipped .row-main { opacity: .6; }
+
+/* Blase ohne Ladebereich: Paketzahl größer */
+.gl-mk .pin.nozone .ppk { min-width: 24px; height: 24px; top: -13px; left: -13px; font-size: 14px; border-radius: 8px; padding: 0 5px; }
+
+/* Fenster am Punkt: breit statt hoch, Straße klein */
+.pq-popup .maplibregl-popup-content { width: auto !important; max-width: min(420px, calc(100vw - 20px)); padding: 6px; }
+.pq.pq-wide { flex-direction: row; align-items: center; gap: 5px; }
+.pq-wide .pq-txt { display: flex; flex-direction: column; min-width: 0; max-width: 150px; padding: 0 4px 0 6px; line-height: 1.15; }
+.pq-wide .pq-txt b { font: 700 13px/1.2 var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pq-wide .pq-txt b em { font-style: normal; font-weight: 800; color: var(--accent); }
+.pq-wide .pq-txt small { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pq-wide .pq-pk { flex: none; height: 36px; padding: 0 8px 0 6px; }
+.pq-wide .pq-pk b { font-size: 16px; }
+.pq-wide .pq-zone { flex: none; min-width: 28px; height: 28px; font-size: 13px; }
+.pq-wide .pq-b { flex: none; width: 36px; height: 36px; border-radius: 11px; text-decoration: none; }
+.pq-wide .pq-b svg { width: 19px; height: 19px; }
+.pq-b.undo { background: #5B6678; }
+.pq-b.go { background: #0D1728; }
+:root[data-theme="dark"] .pq-b.go { background: #2A3850; }
+.pq-wide.done .pq-txt b, .pq-wide.skip .pq-txt b { color: var(--muted); }
+@media (max-width: 380px) { .pq-wide .pq-txt { max-width: 108px; } .pq-wide .pq-b { width: 34px; height: 34px; } }
+
+/* Vollbild: Mikrofon und Stopp-Liste links */
+.map-fab.fmic, .map-fab.flist { left: 12px; }
+.map-wrap.full .map-fab.fmic { top: calc(64px + env(safe-area-inset-top)); background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; border-color: transparent; width: 52px; height: 52px; }
+.map-wrap.full .map-fab.flist { top: calc(126px + env(safe-area-inset-top)); }
+.map-wrap:not(.full) .map-fab.fmic, .map-wrap:not(.full) .map-fab.flist { display: none; }
+.map-fab.fmic svg, .map-fab.flist svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Stopp-Liste (Vollbild) */
+.sheet.stoplist { display: flex; flex-direction: column; max-height: 86vh; max-height: 86dvh; }
+.sheet.stoplist .segmented { margin: 0 0 10px; flex: none; }
+.sl-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; -webkit-overflow-scrolling: touch; }
+.sl-row { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.sl-row.current { background: var(--accent-soft); border-radius: 12px; }
+.sl-num { flex: none; width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; font: 800 13px/1 var(--sans); color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+.sl-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sl-txt b { font: 700 15px/1.25 var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sl-txt b em { font-style: normal; color: var(--accent); }
+.sl-txt small { font-size: 12px; color: var(--muted); }
+.sl-b { flex: none; height: 38px; min-width: 38px; padding: 0 9px; border-radius: 11px; border: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; color: #fff; text-decoration: none; font: 700 12.5px/1 var(--sans); }
+.sl-b svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+.sl-b.ok { background: var(--ok); }
+.sl-b.undo { background: #5B6678; }
+.sl-b.go { background: #0D1728; }
+:root[data-theme="dark"] .sl-b.go { background: #2A3850; }
+.sl-row.done .sl-num, .sl-row.skip .sl-num { background: #8E99AB; }
+.sl-row.skip .sl-num { background: var(--skip); }
+.sl-row.done .sl-txt, .sl-row.skip .sl-txt { opacity: .5; }
+.sl-row.done .sl-txt b { text-decoration: line-through; }
+.sl-empty { padding: 20px; text-align: center; color: var(--muted); }
+
+/* Fußweg-Auswahl: viele Stufen → umbrechen */
+#s-walk { flex-wrap: wrap; gap: 2px; }
+#s-walk button { flex: 1 0 auto; padding: 9px 6px; }
