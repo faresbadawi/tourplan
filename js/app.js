@@ -622,14 +622,12 @@
           const pStreet = s.poi ? street : (pq.street || street), pHn = pq && pq.housenumber ? pq.housenumber : '';
           const badges = `<i class="ppk" title="${pk} Paket${pk === 1 ? '' : 'e'}">${pk}</i>${zi != null ? `<i class="pz" style="--zc:${ZONE_COLORS[zi]}" title="Bereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</i>` : ''}`;
           // Fenster am Punkt: breit statt hoch – links Straße klein, rechts Pakete und Knöpfe; erledigte lassen sich wieder öffnen
-          const acts = st0 === 'open'
-            ? `<button type="button" class="pq-b ok" data-pin-done="${id}" aria-label="Erledigt">${ICON.check}</button><button type="button" class="pq-b skip" data-pin-skip="${id}" aria-label="Überspringen">${ICON.skip}</button>`
-            : `<button type="button" class="pq-b undo" data-pin-${st0 === 'skip' ? 'skip' : 'done'}="${id}" aria-label="Wieder offen" title="Wieder offen">${ICON.undo}</button>`;
-          const mk = this.pin(s, i + 1 + badges, cls + (zi == null ? ' nozone' : '')).bindPopup(`<div class="pq pq-wide ${st0}">
-            <div class="pq-txt"><b>${esc(pStreet)}${pHn ? ` <em>${esc(pHn)}</em>` : ''}</b><small>${i + 1}. Stopp${town ? ' · ' + esc(town) : ''}${st0 === 'done' ? ' · erledigt' : st0 === 'skip' ? ' · übersprungen' : ''}</small></div>
-            <span class="pq-pk" title="${pk} Paket${pk === 1 ? '' : 'e'}">${ICON.box}<b>${pk}</b></span>${zi != null ? `<span class="pq-zone" style="--zc:${ZONE_COLORS[zi]}" title="Bereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</span>` : ''}
-            ${acts}<a class="pq-b go" href="${navUrl(s)}" target="_blank" rel="noopener" aria-label="Navigieren">${ICON.nav}</a><button type="button" class="pq-b list" data-pin-focus="${id}" aria-label="In der Liste zeigen">${ICON.list}</button></div>`,
-            { offset: { bottom: [0, -64], top: [0, 6], left: [22, -34], right: [-22, -34], 'bottom-left': [0, -64], 'bottom-right': [0, -64], 'top-left': [0, 6], 'top-right': [0, 6] }, className: 'pin-popup pq-popup', anchor: 'bottom', padTop: this.full && !wide() ? 350 : this.full ? 80 : 10, padBottom: this.full && !wide() ? 200 : 16, maxWidth: 420 })
+          const mk = this.pin(s, i + 1 + badges, cls + (zi == null ? ' nozone' : '')).bindPopup(`<div class="pq pq-two ${st0}">
+            <div class="pq-top"><span class="pq-pk" title="${pk} Paket${pk === 1 ? '' : 'e'}">${ICON.box}<b>${pk}</b></span><span class="pq-txt"><b>${esc(pStreet)}${pHn ? ` <em>${esc(pHn)}</em>` : ''}</b></span>${zi != null ? `<span class="pq-zone" style="--zc:${ZONE_COLORS[zi]}" title="Bereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</span>` : ''}</div>
+            <div class="pq-bot">${st0 === 'open'
+              ? `<button type="button" class="pq-b ok" data-pin-done="${id}" aria-label="Erledigt">${ICON.check}</button><button type="button" class="pq-b skip" data-pin-skip="${id}" aria-label="Überspringen">${ICON.skip}</button>`
+              : `<button type="button" class="pq-b undo" data-pin-${st0 === 'skip' ? 'skip' : 'done'}="${id}" aria-label="Wieder offen" title="Wieder offen">${ICON.undo}</button>`}<a class="pq-b go" href="${navUrl(s)}" target="_blank" rel="noopener" aria-label="Navigieren">${ICON.nav}</a>${st0 === 'open' ? '' : `<button type="button" class="pq-b list" data-pin-focus="${id}" aria-label="In der Liste zeigen">${ICON.list}</button>`}</div></div>`,
+            { offset: { bottom: [0, -64], top: [0, 6], left: [22, -34], right: [-22, -34], 'bottom-left': [0, -64], 'bottom-right': [0, -64], 'top-left': [0, 6], 'top-right': [0, 6] }, className: 'pin-popup pq-popup', anchor: 'bottom', padTop: this.full && !wide() ? 350 : this.full ? 80 : 10, padBottom: this.full && !wide() ? 200 : 16, maxWidth: 260 })
             .on('popupopen', () => { if (!this.rendering) this.popId = id; }).on('popupclose', () => { if (!this.rendering) this.popId = null; }).addTo(this.layers);
           if (this.popId === id) this.reopen = mk;
           this.pinEls[id] = mk.getElement().querySelector('.pin');
@@ -1162,9 +1160,47 @@
   function geocodingDone() {
     renderStops();
     if (jumpAfter) { jumpAfter = false; problemIdx = 0; const l = route ? stops.filter(x => !route.order.includes(x.id)) : stops; if (problemsOf(l).length) setTimeout(jumpToProblem, 250); }
+    if (planAfterGeo && /^preview/.test(planAfterGeo) && !stops.some(s => s.status === 'pending')) { const k = planAfterGeo; planAfterGeo = null; showLinkPreview(k === 'preview-keep'); return; }
     if (planAfterGeo && !stops.some(s => s.status === 'pending')) { const k = planAfterGeo; planAfterGeo = null; if (stops.some(s => s.status === 'ok')) plan(k === 'opt'); return; }
     // läuft schon eine Tour, kommen neue Adressen automatisch an die beste Stelle
     if (route && stops.some(s => s.status === 'ok' && !route.order.includes(s.id))) plan('insert');
+  }
+
+  /** Vorschau einer Tour aus dem Claude-Connector: welche Straßen erkannt, korrigiert oder nicht gefunden wurden – die Punkte liegen schon auf der Karte */
+  function showLinkPreview(keep) {
+    const ok = stops.filter(s => s.status === 'ok'), bad = stops.filter(s => s.status !== 'ok');
+    const off = ok.filter(notInList), fixed = stops.filter(s => s.fixedFrom), outside = ok.filter(s => s.outside);
+    const pk = pkCount(stops);
+    const row = s => {
+      const st = s.status !== 'ok' ? 'bad' : notInList(s) || s.outside ? 'warn' : s.fixedFrom ? 'fix' : 'ok';
+      const why = s.status === 'ask' ? 'Straße gibt es mehrmals – Ort wählen' : s.status === 'err' ? [s.alts ? 'Straße unbekannt – Vorschlag wählen' : 'nicht gefunden', s.fixedFrom ? `korrigiert aus „${esc(s.fixedFrom)}“` : '', notInList(s) ? 'nicht in deiner Straßenliste' : ''].filter(Boolean).join(' · ')
+        : [s.fixedFrom ? `korrigiert aus „${esc(s.fixedFrom)}“` : '', notInList(s) ? 'nicht in deiner Straßenliste' : '', s.outside ? 'außerhalb (' + esc(s.outside) + ')' : '', s.approx ? 'Hausnr. ungefähr' : ''].filter(Boolean).join(' · ');
+      return `<li class="lp-row ${st}" data-lp="${s.id}"><span class="lp-ic">${st === 'ok' ? ICON.check : st === 'fix' ? ICON.edit : ICON.warn}</span>
+        <span class="lp-txt"><b>${esc(s.query.split(',')[0])}</b><small>${why || esc((s.label || '').split(',').slice(1, 3).join(',').trim())}</small></span>${pkPill(s)}</li>`;
+    };
+    const order = [...bad, ...off.filter(s => !bad.includes(s)), ...stops.filter(s => !bad.includes(s) && !off.includes(s))];
+    openSheet('Vorschau der Tour', `<div class="lp">
+      <div class="lp-sum"><span class="ok"><b>${ok.length - off.length}</b> erkannt</span>${fixed.length ? `<span class="fix"><b>${fixed.length}</b> korrigiert</span>` : ''}${off.length + outside.length ? `<span class="warn"><b>${off.length + outside.length}</b> prüfen</span>` : ''}${bad.length ? `<span class="bad"><b>${bad.length}</b> nicht gefunden</span>` : ''}<span><b>${pk}</b> Pakete</span></div>
+      ${bad.length || off.length ? '<p class="sheet-note">Rot und Gelb bitte prüfen – antippen zum Korrigieren. Alle Punkte siehst du auf der Karte.</p>' : '<p class="sheet-note">Alle Straßen erkannt. Die Punkte liegen schon auf der Karte.</p>'}
+      <ul class="lp-list">${order.map(row).join('')}</ul>
+      <div class="lp-acts">
+        <button class="btn primary wide big" data-lp-go="${keep ? 'keep' : 'opt'}" ${ok.length ? '' : 'disabled'}>${ICON.route} ${keep ? 'Tour starten (Reihenfolge bleibt)' : 'Route optimieren & starten'}${bad.length ? ` – ohne ${bad.length}` : ''}</button>
+        <button class="btn ghost wide" data-lp-go="map">${PIN_ICON} Auf der Karte ansehen</button>
+      </div></div>`);
+    $('#sheet-body .lp').onclick = e => {
+      const go = e.target.closest('[data-lp-go]');
+      if (go) {
+        closeSheet();
+        if (go.dataset.lpGo === 'map') { if (!wide()) Map_.setFull(true); setTimeout(() => { Map_.lastFit = ''; Map_.render(true); }, 300); toast('Tour starten: unten „Route optimieren“', 3500); return; }
+        return plan(go.dataset.lpGo === 'keep' ? 'keep' : true);
+      }
+      const r = e.target.closest('[data-lp]'); if (!r) return;
+      const s = stopById(r.dataset.lp); if (!s) return;
+      closeSheet();
+      if (s.status === 'ok' && !notInList(s)) { if (!wide()) Map_.setFull(true); setTimeout(() => Map_.flyTo(s, 17.5, .8), 300); return; }
+      editingId = s.id; renderStops();
+      setTimeout(() => { const li = document.querySelector(`#stop-list [data-id="${s.id}"]`); if (li) li.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 80);
+    };
   }
 
   const ICON = {
@@ -3186,9 +3222,9 @@
         if (typeof t.r === 'boolean') settings.roundtrip = t.r;
         stops = []; route = null;
         const n = addAddresses(t.a.map(String));
-        planAfterGeo = t.k ? 'keep' : 'opt';
+        planAfterGeo = t.k ? 'preview-keep' : 'preview-opt';         // erst Vorschau zeigen, dann auf Knopfdruck losfahren
         persist(); renderStops(); renderResult(); runGeocoding();
-        toast(`${n} Adressen übernommen – werden gesucht und sortiert …`, 3500);
+        toast(`${n} Adressen übernommen – werden gesucht …`, 3500);
       }
     }
     Pois.refresh();

@@ -1533,3 +1533,37 @@ button, a, input, textarea, select, label { touch-action: manipulation; }
 #s-walk button { flex: 1 0 auto; padding: 9px 6px; }
 .warn-note { display: block; color: var(--warn, #c77700); font-weight: 600; }
 .me.me-van3d { width: 8px; height: 8px; filter: none; pointer-events: none; }
+/* Fenster am Punkt: zwei Zeilen – oben Pakete + Straße/Hausnummer, unten drei Knöpfe */
+.pq.pq-two { display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 150px; max-width: 240px; }
+.pq-two .pq-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pq-two .pq-pk { flex: none; height: 30px; padding: 0 7px 0 5px; border-radius: 10px; }
+.pq-two .pq-pk svg { width: 17px; height: 17px; }
+.pq-two .pq-pk b { font-size: 15px; }
+.pq-two .pq-txt { flex: 1; min-width: 0; }
+.pq-two .pq-txt b { display: block; font: 700 13px/1.2 var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pq-two .pq-txt b em { font-style: normal; font-weight: 800; color: var(--accent); }
+.pq-two .pq-zone { flex: none; min-width: 26px; height: 26px; font-size: 12px; }
+.pq-two .pq-bot { display: flex; gap: 6px; }
+.pq-two .pq-b { flex: 1; width: auto; height: 36px; border-radius: 11px; text-decoration: none; }
+.pq-two .pq-b svg { width: 19px; height: 19px; }
+.pq-two.done .pq-txt b, .pq-two.skip .pq-txt b { color: var(--muted); }
+/* Vorschau einer Tour aus dem Claude-Connector */
+.lp-sum { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.lp-sum span { padding: 6px 10px; border-radius: 10px; background: var(--surface-2); font-size: 13px; }
+.lp-sum .ok { background: color-mix(in srgb, var(--ok) 16%, var(--surface)); }
+.lp-sum .fix { background: var(--accent-soft); }
+.lp-sum .warn { background: color-mix(in srgb, #F5A623 22%, var(--surface)); }
+.lp-sum .bad { background: color-mix(in srgb, #E5484D 18%, var(--surface)); }
+.lp-list { list-style: none; margin: 0 0 12px; padding: 0; max-height: 42vh; overflow-y: auto; }
+.lp-row { display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.lp-ic { flex: none; width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; color: #fff; background: var(--ok); }
+.lp-ic svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.lp-row.fix .lp-ic { background: var(--accent); }
+.lp-row.warn .lp-ic { background: #F5A623; }
+.lp-row.bad .lp-ic { background: #E5484D; }
+.lp-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lp-txt b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-txt small { font-size: 12px; color: var(--muted); }
+.lp-row.bad .lp-txt small { color: #E5484D; }
+.lp-row.warn .lp-txt small { color: #B7791F; }
+.lp-acts .btn { margin-bottom: 8px; }
