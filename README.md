@@ -214,3 +214,16 @@ Lokal starten: `python3 -m http.server 8931` und http://127.0.0.1:8931 öffnen. 
 - Stopp-Adresse auf der Karte: kräftig gefüllter Kreis mit weißem Rand und der Hausnummer groß in Weiß (blau = offen, grau = erledigt, orange = übersprungen).
 - Fußweg-Hinweis in der Leiste als grünes Schild mit weißem Rand, weißer Schrift und Fußgänger-Symbol („Nur 48 m – zu Fuß gehen“).
 - Leiste unten: Stopp-Nummer sieht aus wie die Blase auf der Karte; der Fortschritt steht als kleine Ringe direkt bei „Pakete“ und „Stopps übrig“ (statt Doppelring).
+
+## Version 29
+
+- Vollbild: erledigte und übersprungene Stopps sind deutlich ausgegraut, lassen sich aber antippen – das Fenster hat „Wieder offen“, Navigation und Liste.
+- Fenster am Punkt: zwei Zeilen – oben Paketzahl, Straße und Hausnummer, unten Erledigt, Überspringen, Los.
+- Vollbild: Mikrofon (Adressen sprechen oder tippen) und Stopp-Liste (Alle / Offen / Erledigt) direkt auf der Karte.
+- Vollbild startet immer in 2D; 3D nur über den 3D-Knopf.
+- Keine gerade Linie mehr vom Standort zur Route; ohne Routendienst (Luftlinie) ist die Linie gestrichelt, die echten Straßen werden nachgeladen.
+- Einstellung „Ladebereich an den Blasen zeigen“ (aus = nur Paketzahl, größer).
+- Fußweg-Hinweis: Entfernung einstellbar (Aus, 30–300 m, Standard 100 m).
+- Straßenliste: Verhörer werden direkt gegen deine DHL-Liste korrigiert (Schreibweise, Klang, abgeschnittene Namen), auch ohne Straßenverzeichnis; Straßen, die nicht in der Liste stehen, sind markiert. Das Diktat nimmt von mehreren erkannten Deutungen die, die am besten zu deiner Liste passt.
+- Standort als gelber 3D-Bus (three.js), kippt in der 3D-Ansicht mit und dreht sich in Fahrtrichtung.
+- Claude-Connector: prüft jede Adresse (✓ / ⚠ / ✗), optional gegen eine hinterlegte Straßenliste (`npx wrangler secret put STRASSEN`); Links öffnen in der App zuerst eine Vorschau mit allen Punkten auf der Karte.
