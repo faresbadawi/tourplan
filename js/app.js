@@ -548,7 +548,7 @@
       this.layers = new GLLayer(this.map);
       this.poiLayer = new GLLayer(this.map);
       this.setTiles();
-      this.map.gl.on('style.load', () => { this.onBase(); Me.accDraw(); });
+      this.map.gl.on('style.load', () => { this.onBase(); Me.accDraw(); Van.restyle(); });
       this.map.on('dragstart', () => { this.stopPlay(); if (Me.follow) { Me.follow = false; $('#map-locate').classList.remove('on'); } });
       this.map.gl.on('rotate', () => Me.rotate());
       this.map.gl.on('pitchend', () => this.sync3d()); this.map.gl.on('rotateend', () => this.sync3d());
@@ -859,12 +859,29 @@
   /* ---------- Eigener Standort mit Blickrichtung (Pfeil, Lieferwagen oder Punkt) ---------- */
   const ME_ICONS = {
     arrow: { name: 'Pfeil', svg: '<svg viewBox="0 0 44 44"><path d="M22 5 34 35 22 28.5 10 35Z" fill="#1A73E8" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg>' },
-    van: { name: 'Gelber Lieferwagen', svg: '<svg viewBox="0 0 44 44"><rect x="10.5" y="13" width="3.5" height="4.5" rx="1.2" fill="#6b5500"/><rect x="30" y="13" width="3.5" height="4.5" rx="1.2" fill="#6b5500"/><rect x="13" y="4.5" width="18" height="35" rx="5.5" fill="#FFCC00" stroke="#6b5500" stroke-width="1.6"/><path d="M15.2 11.8Q22 8.2 28.8 11.8L27.8 16.4Q22 14.6 16.2 16.4Z" fill="#26282B"/><rect x="15.5" y="19" width="13" height="17.5" rx="2" fill="#FFD84D"/><rect x="13.8" y="25" width="16.4" height="2.6" fill="#D40511"/></svg>' },
+    van: { name: 'Gelber Bus (3D)', svg: '<svg viewBox="0 0 44 44"><rect x="10.5" y="13" width="3.5" height="4.5" rx="1.2" fill="#6b5500"/><rect x="30" y="13" width="3.5" height="4.5" rx="1.2" fill="#6b5500"/><rect x="13" y="4.5" width="18" height="35" rx="5.5" fill="#FFCC00" stroke="#6b5500" stroke-width="1.6"/><path d="M15.2 11.8Q22 8.2 28.8 11.8L27.8 16.4Q22 14.6 16.2 16.4Z" fill="#26282B"/><rect x="15.5" y="19" width="13" height="17.5" rx="2" fill="#FFD84D"/><rect x="13.8" y="25" width="16.4" height="2.6" fill="#D40511"/></svg>' },
     dot: { name: 'Punkt', svg: '<svg viewBox="0 0 44 44"><path class="cone" d="M22 22 13 4h18Z" fill="#1A73E8" opacity=".28"/><circle cx="22" cy="22" r="8.5" fill="#1A73E8" stroke="#fff" stroke-width="3.5"/></svg>' },
+  };
+  /* Gelber Bus als echtes 3D-Modell (three.js, wird erst bei Bedarf geladen) */
+  const Van = {
+    obj: null, loading: null, failed: false,
+    on() { return settings.meIcon === 'van' && !this.failed && !!window.WebGLRenderingContext; },
+    ensure() {
+      if (this.obj || this.failed) return Promise.resolve(this.obj);
+      if (!this.loading) this.loading = import('./van3d.js').then(m => { this.obj = m.createVan(Map_.map.gl); this.obj.add(); return this.obj; })
+        .catch(e => { console.warn('3D-Bus nicht verfügbar:', e); this.failed = true; Me.redraw(); return null; });
+      return this.loading;
+    },
+    sync() {
+      if (!Map_.map) return;
+      if (!this.on() || !Me.pos) { if (this.obj) this.obj.hide(); return; }
+      this.ensure().then(o => { if (o && Me.pos && this.on()) o.update(Me.pos.lat, Me.pos.lon, Me.heading); });
+    },
+    restyle() { if (this.obj) this.obj.add(); },
   };
   const Me = {
     watchId: null, marker: null, acc: null, pos: null, heading: null, follow: false, compassOn: false, first: true,
-    html() { const k = ME_ICONS[settings.meIcon] ? settings.meIcon : 'arrow'; return `<div class="me me-${k}${this.heading == null ? ' no-heading' : ''}"><div class="me-rot">${ME_ICONS[k].svg}</div></div>`; },
+    html() { const k = ME_ICONS[settings.meIcon] ? settings.meIcon : 'arrow'; if (k === 'van' && Van.on()) return '<div class="me me-van3d"></div>'; return `<div class="me me-${k}${this.heading == null ? ' no-heading' : ''}"><div class="me-rot">${ME_ICONS[k].svg}</div></div>`; },
     redraw() {
       if (!this.marker) return;
       this.marker.setHtml(this.html());
@@ -873,6 +890,7 @@
     rotate() {
       const el = this.marker && this.marker.getElement(); if (!el) return;
       const b = Map_.map ? Map_.map.gl.getBearing() : 0;
+      Van.sync();
       const r = el.querySelector('.me-rot'); if (r) r.style.transform = `rotate(${(this.heading || 0) - b}deg)`;
       el.firstElementChild.classList.toggle('no-heading', this.heading == null);
     },
@@ -933,6 +951,7 @@
       if (this.watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(this.watchId);
       this.watchId = null; this.follow = false; this.first = true; this.pos = null;
       if (this.marker) this.marker.remove();
+      if (Van.obj) Van.obj.hide();
       this.marker = null; this.accPos = null; this.accDraw();
       $('#map-locate').classList.remove('on');
     },

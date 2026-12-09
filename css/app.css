@@ -1532,3 +1532,4 @@ button, a, input, textarea, select, label { touch-action: manipulation; }
 #s-walk { flex-wrap: wrap; gap: 2px; }
 #s-walk button { flex: 1 0 auto; padding: 9px 6px; }
 .warn-note { display: block; color: var(--warn, #c77700); font-weight: 600; }
+.me.me-van3d { width: 8px; height: 8px; filter: none; pointer-events: none; }
