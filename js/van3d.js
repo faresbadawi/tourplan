@@ -1,6 +1,7 @@
 /* Eigener Standort als gelber 3D-Bus (three.js als MapLibre-Ebene).
    Steht in 2D von oben sichtbar auf der Karte und kippt in der 3D-Ansicht mit; dreht sich in Fahrtrichtung. */
-import * as THREE from '../vendor/three.module.min.js';
+import * as THREE from 'three';
+import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 
 const LEN = 4.6, WID = 1.8, HGT = 1.95, CLEAR = 0.34;   // Maße in Metern (Bus-Form, ungefähr)
 const SCREEN_LEN = 46;                                    // gewünschte Länge auf dem Bildschirm in Pixeln
@@ -86,7 +87,7 @@ export function createVan(gl) {
   const scene = new THREE.Scene(), camera = new THREE.Camera();
   scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.6));
   const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-2, 6, 3); scene.add(sun);
-  const van = buildVan(); scene.add(van);
+  let van = buildVan(); scene.add(van);
   const layer = {
     id: 'tp-van3d', type: 'custom', renderingMode: '3d',
     onAdd(map, ctx) {
@@ -115,5 +116,25 @@ export function createVan(gl) {
     },
     update(lat, lon, h) { pos = { lat, lon }; if (h != null && !isNaN(h)) heading = h; visible = true; gl.triggerRepaint(); },
     hide() { visible = false; gl.triggerRepaint(); },
+    /** Eigenes Modell (GLB, nur auf dem Gerät gespeichert) statt des eingebauten Busses. rot = Drehung in Grad, falls es falsch herum steht */
+    async setModel(buf, rot = 0) {
+      if (!buf) { scene.remove(van); van = buildVan(); scene.add(van); gl.triggerRepaint(); return; }
+      const g = await new GLTFLoader().parseAsync(buf, '');
+      const m = g.scene;
+      m.rotation.y = rot * Math.PI / 180;
+      m.updateMatrixWorld(true);
+      let box = new THREE.Box3().setFromObject(m), size = box.getSize(new THREE.Vector3());
+      if (size.z > size.x * 1.2) { m.rotation.y += Math.PI / 2; m.updateMatrixWorld(true); box = new THREE.Box3().setFromObject(m); size = box.getSize(new THREE.Vector3()); }  // Länge immer entlang x
+      const k = LEN / size.x;                                    // auf die Länge des eingebauten Busses bringen
+      const wrap = new THREE.Group(); wrap.add(m);
+      wrap.scale.setScalar(k);
+      const c = box.getCenter(new THREE.Vector3());
+      m.position.set(-c.x, -box.min.y, -c.z);
+      m.traverse(o => { if (o.isMesh && o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(x => { if (x.map) x.map.colorSpace = THREE.SRGBColorSpace; if ('roughness' in x) x.roughness = Math.min(x.roughness, .6); }); } });
+      const sh = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }));
+      sh.rotation.x = -Math.PI / 2; sh.scale.set(LEN * 0.54, (size.z * k) * 0.62, 1); sh.position.y = 0.02;
+      const grp = new THREE.Group(); grp.add(sh, wrap);
+      scene.remove(van); van = grp; scene.add(van); gl.triggerRepaint();
+    },
   };
 }

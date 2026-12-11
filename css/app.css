@@ -1567,3 +1567,4 @@ button, a, input, textarea, select, label { touch-action: manipulation; }
 .lp-row.bad .lp-txt small { color: #E5484D; }
 .lp-row.warn .lp-txt small { color: #B7791F; }
 .lp-acts .btn { margin-bottom: 8px; }
+.row-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; } .row-btns .btn { flex: 1 1 auto; }

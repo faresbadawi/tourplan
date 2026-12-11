@@ -308,6 +308,13 @@
         </label>
         <h3 class="mini">Mein Standort auf der Karte</h3>
         <div class="segmented" id="s-meicon"></div>
+        <p class="sheet-note" id="s-model-info"></p>
+        <div class="row-btns">
+          <button class="btn ghost" id="s-model-load" type="button">Eigenes 3D-Fahrzeug laden (.glb)</button>
+          <button class="btn ghost" id="s-model-rot" type="button" hidden>Drehen 90°</button>
+          <button class="btn ghost danger" id="s-model-del" type="button" hidden>Entfernen</button>
+        </div>
+        <input type="file" id="s-model-file" accept=".glb,model/gltf-binary,application/octet-stream" hidden>
         <label class="switch">
           <input type="checkbox" id="s-sound">
           <span class="track"><span class="thumb"></span></span>
@@ -420,6 +427,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"><span id="toast-msg"></span><button id="toast-act" hidden></button></div>
 
+  <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
   <script src="vendor/leaflet.min.js"></script>
   <script src="vendor/maplibre-gl.js"></script>
   <script src="vendor/leaflet-maplibre-gl.js"></script>

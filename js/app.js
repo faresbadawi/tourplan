@@ -860,13 +860,25 @@
     van: { name: 'Gelber Bus (3D)', svg: '<svg viewBox="0 0 44 44"><rect x="10.5" y="13" width="3.5" height="4.5" rx="1.2" fill="#6b5500"/><rect x="30" y="13" width="3.5" height="4.5" rx="1.2" fill="#6b5500"/><rect x="13" y="4.5" width="18" height="35" rx="5.5" fill="#FFCC00" stroke="#6b5500" stroke-width="1.6"/><path d="M15.2 11.8Q22 8.2 28.8 11.8L27.8 16.4Q22 14.6 16.2 16.4Z" fill="#26282B"/><rect x="15.5" y="19" width="13" height="17.5" rx="2" fill="#FFD84D"/><rect x="13.8" y="25" width="16.4" height="2.6" fill="#D40511"/></svg>' },
     dot: { name: 'Punkt', svg: '<svg viewBox="0 0 44 44"><path class="cone" d="M22 22 13 4h18Z" fill="#1A73E8" opacity=".28"/><circle cx="22" cy="22" r="8.5" fill="#1A73E8" stroke="#fff" stroke-width="3.5"/></svg>' },
   };
+  /* Eigenes 3D-Fahrzeug (GLB): bleibt nur auf diesem Gerät (IndexedDB), wird nie hochgeladen */
+  const ModelStore = {
+    db() { return new Promise((res, rej) => { const r = indexedDB.open('tp-model', 1); r.onupgradeneeded = () => r.result.createObjectStore('m'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
+    async run(mode, f) { const db = await this.db(); return new Promise((res, rej) => { const t = db.transaction('m', mode), q = f(t.objectStore('m')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); },
+    get() { return this.run('readonly', st => st.get('van')); },
+    set(buf) { return this.run('readwrite', st => st.put(buf, 'van')); },
+    del() { return this.run('readwrite', st => st.delete('van')); },
+  };
   /* Gelber Bus als echtes 3D-Modell (three.js, wird erst bei Bedarf geladen) */
   const Van = {
     obj: null, loading: null, failed: false,
     on() { return settings.meIcon === 'van' && !this.failed && !!window.WebGLRenderingContext; },
     ensure() {
       if (this.obj || this.failed) return Promise.resolve(this.obj);
-      if (!this.loading) this.loading = import('./van3d.js').then(m => { this.obj = m.createVan(Map_.map.gl); this.obj.add(); return this.obj; })
+      if (!this.loading) this.loading = import('./van3d.js').then(async m => {
+        this.obj = m.createVan(Map_.map.gl); this.obj.add();
+        const buf = await ModelStore.get().catch(() => null);
+        if (buf) await this.obj.setModel(buf, settings.vanRot || 0).catch(e => { console.warn('Eigenes Modell:', e); toast('Eigenes 3D-Modell ließ sich nicht laden – eingebauter Bus wird gezeigt', 4000); });
+        return this.obj; })
         .catch(e => { console.warn('3D-Bus nicht verfügbar:', e); this.failed = true; Me.redraw(); return null; });
       return this.loading;
     },
@@ -3069,6 +3081,22 @@
     renderMapStyleChoices($('#s-mapstyle'));
     $('#s-meicon').innerHTML = Object.entries(ME_ICONS).map(([k, v]) => `<button data-mi="${k}" aria-pressed="${(settings.meIcon || 'arrow') === k}">${v.name.replace('Gelber ', '')}</button>`).join('');
     $('#s-meicon').onclick = e => { const b = e.target.closest('[data-mi]'); if (!b) return; settings.meIcon = b.dataset.mi; persist(); Me.redraw(); $('#s-meicon').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); };
+    const modelInfo = () => ModelStore.get().then(b => { $('#s-model-info').textContent = b ? `Eigenes Modell geladen (${Math.round(b.byteLength / 1024)} KB, nur auf diesem Gerät)` : 'Eingebauter gelber Bus'; $('#s-model-del').hidden = $('#s-model-rot').hidden = !b; }).catch(() => {});
+    modelInfo();
+    const applyModel = async () => { const b = await ModelStore.get().catch(() => null); if (Van.obj) await Van.obj.setModel(b, settings.vanRot || 0).catch(e => toast('Modell lässt sich nicht laden: ' + e.message, 4000)); };
+    $('#s-model-load').onclick = () => $('#s-model-file').click();
+    $('#s-model-file').onchange = async e => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      if (!/\.glb$/i.test(f.name)) return toast('Bitte eine .glb-Datei wählen', 3500);
+      if (f.size > 30e6) return toast('Datei ist zu groß (max. 30 MB)', 3500);
+      const buf = await f.arrayBuffer();
+      if (new DataView(buf).getUint32(0, true) !== 0x46546C67) return toast('Das ist keine gültige GLB-Datei', 3500);
+      await ModelStore.set(buf); settings.meIcon = 'van'; persist(); Me.redraw(); await applyModel(); modelInfo();
+      $('#s-meicon').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.mi === 'van'));
+      toast('3D-Modell gespeichert – erscheint als dein Standort', 3500);
+    };
+    $('#s-model-del').onclick = async () => { await ModelStore.del(); await applyModel(); modelInfo(); toast('Eigenes Modell entfernt'); };
+    $('#s-model-rot').onclick = async () => { settings.vanRot = ((settings.vanRot || 0) + 90) % 360; persist(); await applyModel(); toast(`Modell um ${settings.vanRot}° gedreht`); };
     $('#s-zonesmap').checked = zonesOnMap();
     $('#s-zonesmap').onchange = e => { settings.zonesOnMap = e.target.checked; persist(); if (route) renderResult(); };
     const walkNow = settings.walkM == null ? 100 : +settings.walkM;
