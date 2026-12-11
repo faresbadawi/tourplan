@@ -130,7 +130,8 @@ export function createVan(gl) {
       wrap.scale.setScalar(k);
       const c = box.getCenter(new THREE.Vector3());
       m.position.set(-c.x, -box.min.y, -c.z);
-      m.traverse(o => { if (o.isMesh && o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(x => { if (x.map) x.map.colorSpace = THREE.SRGBColorSpace; if ('roughness' in x) x.roughness = Math.min(x.roughness, .6); }); } });
+      m.traverse(o => { if (o.isMesh && o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(x => { if (x.map) x.map.colorSpace = THREE.SRGBColorSpace; if ('roughness' in x) x.roughness = Math.min(x.roughness, .6);
+        if (x.transmission > 0) { x.transmission = 0; x.transparent = true; x.opacity = .55; x.color && x.color.set(0x22303f); }   /* Glas ohne Extra-Puffer (geht in der Karte nicht) */ }); } });
       const sh = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }));
       sh.rotation.x = -Math.PI / 2; sh.scale.set(LEN * 0.54, (size.z * k) * 0.62, 1); sh.position.y = 0.02;
       const grp = new THREE.Group(); grp.add(sh, wrap);
