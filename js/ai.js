@@ -68,5 +68,98 @@ Straßen im Gebiet: ${names.join('; ') || '(keine Liste)'}`;
     return (kind(key) === 'groq' ? 'Groq · ' : 'Gemini · ') + good[kind(key)];
   }
 
-  window.AI = { parse, test };
+
+  /* ---------- Video vom Zustellgerät: Bilder → alle Paket-Zeilen ---------- */
+  const GROQ_VISION = ['meta-llama/llama-4-scout-17b-16e-instruct', 'meta-llama/llama-4-maverick-17b-128e-instruct'];
+  const VIDEO_RULES = `Die Bilder stammen der Reihe nach aus einem Video vom Bildschirm eines DHL-Zustellgeräts (Scanner). Darauf wird langsam durch die Liste der Sendungen gescrollt; aufeinanderfolgende Bilder überlappen stark.
+Jede Zeile der Liste ist GENAU EIN Paket: links eine große Stopp-Nummer, daneben fett „Straße Hausnummer, Name“, darunter die Sendungsart (z. B. „Paket M“, „DHL Kleinpaket“, „DHL Connect L“).
+Aufgabe: Schreibe ALLE Paket-Zeilen der Liste in der Reihenfolge der Liste auf – jede Zeile genau einmal, auch wenn sie auf mehreren Bildern zu sehen ist.
+- Dieselbe Adresse mehrmals untereinander = mehrere Pakete: jede Zeile einzeln aufführen (Name und Sendungsart helfen beim Unterscheiden).
+- Ignoriere Hinweise wie zustellen, Merkkarte, Achtung, PRIO, Wunschtag, Filial-Routing, Einzelablage, Dialogpost (die Zeile selbst zählt aber als Paket).
+- Ignoriere „Zum Standort fahren“ (Depot), Knöpfe und Kopfzeilen.
+- Halb abgeschnittene Zeilen nur, wenn die Adresse lesbar ist; nichts erfinden.
+- Hausnummern mit Buchstaben genau übernehmen (1b, 3A → 3a). „Str.“ ausschreiben als „Straße“.
+- Steht irgendwo eine Gesamtzahl wie „146 Paket“, gib sie als total an, sonst null.
+Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street":"…","number":"…","name":"nur erstes Wort des Namens","kind":"Sendungsart kurz"}]}`;
+
+  const norm = t => String(t || '').toLowerCase().replace(/ß/g, 'ss').replace(/str\.?\b/g, 'strasse').replace(/[^a-z0-9äöü]/g, '');
+  const rowKey = r => [r.n || '', norm(r.number), norm(r.street).slice(0, 8), norm(r.name).slice(0, 4), norm(r.kind).replace(/paket|dhl/g, '')].join('|');
+  const coreKey = r => [r.n || '', norm(r.number), norm(r.street).slice(0, 8)].join('|');
+
+  /** Zwei überlappende Teillisten zusammenfügen (Ende von a = Anfang von b) */
+  function mergeRows(a, b) {
+    if (!a.length) return b.slice();
+    let best = -1;
+    for (let k = Math.min(a.length, b.length); k > 0; k--) {          // größte Überlappung, bei der alle Zeilen passen
+      let ok = true;
+      for (let i = 0; i < k && ok; i++) ok = rowKey(a[a.length - k + i]) === rowKey(b[i]) || coreKey(a[a.length - k + i]) === coreKey(b[i]) && k >= 3;
+      if (ok) { best = k; break; }
+    }
+    return a.concat(b.slice(Math.max(0, best)));
+  }
+  const parseJson = out => JSON.parse(String(out).replace(/^[\s\S]*?(\{)/, '$1').replace(/\}[^}]*$/, '}'));
+
+  async function geminiVision(key, model, prompt, frames, timeout) {
+    const parts = [{ text: prompt }];
+    frames.forEach((f, i) => { parts.push({ text: `Bild ${i + 1}` }); parts.push({ inline_data: { mime_type: 'image/jpeg', data: f.split(',')[1] } }); });
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(timeout),
+      body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 32000 } }),
+    });
+    if (!r.ok) { let m = 'Fehler ' + r.status; try { m = (await r.json()).error.message || m; } catch (_) {} const e = new Error(r.status === 429 ? 'KI-Kontingent kurz erschöpft – gleich nochmal' : m); e.model = r.status === 404 || (r.status === 400 && /model/i.test(m)); throw e; }
+    const j = await r.json();
+    return (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map(p => p.text || '').join('');
+  }
+  async function groqVision(key, model, prompt, frames, timeout) {
+    const content = [{ type: 'text', text: prompt }];
+    frames.forEach(f => content.push({ type: 'image_url', image_url: { url: f } }));
+    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST', signal: AbortSignal.timeout(timeout),
+      headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, temperature: 0, max_completion_tokens: 8000, response_format: { type: 'json_object' }, messages: [{ role: 'user', content }] }),
+    });
+    if (!r.ok) { let m = 'Fehler ' + r.status; try { m = (await r.json()).error.message || m; } catch (_) {} const e = new Error(r.status === 401 ? 'Schlüssel ungültig' : r.status === 429 ? 'KI-Kontingent kurz erschöpft – gleich nochmal' : m); e.model = r.status === 404 || (r.status === 400 && /model/i.test(m)); throw e; }
+    const j = await r.json();
+    return ((j.choices || [])[0] || {}).message?.content || '';
+  }
+  async function visionAsk(key, prompt, frames, timeout) {
+    const k = kind(key), list = k === 'groq' ? GROQ_VISION : GEMINI_MODELS, fn = k === 'groq' ? groqVision : geminiVision, gk = k + 'V';
+    let last;
+    for (const m of good[gk] ? [good[gk], ...list.filter(x => x !== good[gk])] : list) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try { const t = await fn(key, m, prompt, frames, timeout); good[gk] = m; return parseJson(t); }
+        catch (e) { last = e; if (e.model) break; if (attempt || /Schlüssel/.test(e.message)) throw e; await new Promise(r => setTimeout(r, 1500)); }
+      }
+    }
+    throw last;
+  }
+
+  /** frames: JPEG-Daten-URLs in Video-Reihenfolge → { total, rows } */
+  async function video(frames, key, streets, onStep) {
+    const seen = new Set(), names = [];
+    for (const s of streets || []) { if (seen.has(s.n)) continue; seen.add(s.n); names.push(s.n); if (names.length >= 500) break; }
+    const prompt = VIDEO_RULES + (names.length ? `\nStraßennamen wenn möglich genau so schreiben wie in dieser Liste: ${names.join('; ')}` : '');
+    const groq = kind(key) === 'groq';
+    const size = groq ? 5 : 24, overlap = groq ? 1 : 2;          // Groq: höchstens 5 Bilder je Anfrage
+    const chunks = [];
+    for (let i = 0; i < frames.length; i += size - overlap) { chunks.push(frames.slice(i, i + size)); if (i + size >= frames.length) break; }
+    const res = new Array(chunks.length); let done = 0, next = 0;
+    const worker = async () => {
+      while (next < chunks.length) {
+        const i = next++;
+        res[i] = await visionAsk(key, prompt, chunks[i], 150000);
+        onStep && onStep(++done, chunks.length);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(groq ? 3 : 4, chunks.length) }, worker));
+    let rows = [], total = null;
+    for (const r of res) {
+      const rs = (r.rows || []).filter(x => x && x.street && x.number != null && String(x.number).trim());
+      rows = mergeRows(rows, rs);
+      if (+r.total > 0) total = Math.max(total || 0, +r.total);
+    }
+    return { total, rows };
+  }
+
+  window.AI = { parse, test, video, _merge: mergeRows };
 })();

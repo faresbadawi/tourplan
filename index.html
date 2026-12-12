@@ -135,6 +135,7 @@
               <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
               <span class="mic-label">Halten &amp; sprechen</span>
             </button>
+            <button class="btn ghost vid-open" id="video-btn" type="button" aria-label="Adressen aus einem Video vom Scanner"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="m16 10.5 5-3v9l-5-3"/></svg><span>Video</span></button>
             <button class="btn primary" id="add-btn">Hinzufügen</button>
           </div>
           <template id="howto-tpl">
@@ -334,9 +335,9 @@
           <span>Intelligente Text-Erkennung<br><small>Zahlwörter, Paketzahlen und mehrere Adressen in einem Satz verstehen</small></span>
         </label>
         <h3 class="mini">KI für diktierte Sätze <em class="opt">optional · kostenlos</em></h3>
-        <label class="field"><span>Groq-Schlüssel <em>kostenlos auf console.groq.com → API Keys</em></span>
+        <label class="field"><span>KI-Schlüssel <em>kostenlos: Gemini (aistudio.google.com, am besten für Videos) oder Groq (console.groq.com)</em></span>
           <div class="input-row">
-            <input id="s-ai-key" type="text" autocomplete="off" spellcheck="false" placeholder="gsk_…  (leer = ohne KI)">
+            <input id="s-ai-key" type="text" autocomplete="off" spellcheck="false" placeholder="AIza… oder gsk_…  (leer = ohne KI)">
             <button class="btn ghost" id="s-ai-test">Testen</button>
           </div>
         </label>
@@ -422,8 +423,41 @@
         <div class="suggest" id="q-suggest" hidden></div>
       </div>
       <button class="btn primary wide big" id="q-add">Hinzufügen</button>
+      <button class="btn ghost wide vid-open" id="q-video" type="button"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="m16 10.5 5-3v9l-5-3"/></svg><span>Video vom Scanner</span></button>
       <ul class="q-added" id="q-added"></ul>
       <p class="tiny">Sag ruhig alles in einem Satz: „Hauptstraße 5 drei Pakete, Lindenweg 12 und 14, Am Markt 3 in Wittingen ein Paket“ – die App trennt Straßen, Hausnummern, Orte und Pakete.</p>
+    </div>
+  </div>
+
+
+  <!-- Adressen aus einem Video vom Zustellgerät -->
+  <div class="sheet-backdrop" id="vid" hidden>
+    <div class="sheet vid" role="dialog" aria-modal="true" aria-labelledby="vid-title">
+      <div class="sheet-head">
+        <h2 id="vid-title">Adressen aus Video</h2>
+        <button class="btn ghost icon" id="vid-close" aria-label="Schließen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div id="vid-start">
+        <p class="sheet-note">Filme die Stopp-Liste auf dem Scanner und scrolle dabei langsam von oben bis unten. Die App schneidet das Video in Bilder, die KI liest alle Adressen und zählt die Pakete.</p>
+        <label class="btn primary wide big vid-pick"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="m16 10.5 5-3v9l-5-3"/></svg><span>Video aufnehmen</span><input type="file" id="vid-rec" accept="video/*" capture="environment" hidden></label>
+        <label class="btn secondary wide vid-pick"><svg viewBox="0 0 24 24"><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3M12 4v11M7.5 10.5 12 15l4.5-4.5"/></svg><span>Video aus der Galerie</span><input type="file" id="vid-pick" accept="video/*" hidden></label>
+        <p class="vid-nokey" id="vid-nokey" hidden>Dafür braucht die App einen kostenlosen KI-Schlüssel. Am besten Google Gemini (liest Videos am genauesten): <b>aistudio.google.com → Get API key</b>. Eintragen unter <button type="button" class="linkish" id="vid-keys">Einstellungen → Schlüssel &amp; KI</button>.</p>
+        <ul class="vid-tips"><li>Handy ruhig halten, keine Spiegelung</li><li>Langsam scrollen, jede Seite kurz stehen lassen</li><li>Namen und Sendungsarten werden ignoriert, nur Adressen und Paketzahl übernommen</li></ul>
+        <p class="tiny">Die Bilder gehen zum Lesen an die KI deines Schlüssels (Gemini oder Groq) und werden nicht gespeichert.</p>
+      </div>
+      <div id="vid-work" hidden>
+        <div class="vid-thumb"><img id="vid-img" alt=""></div>
+        <div class="vid-bar"><i id="vid-fill"></i></div>
+        <p class="vid-state" id="vid-state">Video wird geöffnet …</p>
+        <button class="btn ghost wide" id="vid-cancel" type="button">Abbrechen</button>
+      </div>
+      <div id="vid-result" hidden>
+        <div class="vid-sum" id="vid-sum"></div>
+        <label class="field"><span>Gefundene Adressen <em>– bei Bedarf hier korrigieren</em></span>
+          <textarea id="vid-lines" rows="9" spellcheck="false"></textarea></label>
+        <button class="btn primary wide big" id="vid-add" type="button">Übernehmen</button>
+        <button class="btn ghost wide" id="vid-again" type="button">Anderes Video</button>
+      </div>
     </div>
   </div>
 

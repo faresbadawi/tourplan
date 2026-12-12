@@ -1621,3 +1621,30 @@ button, a, input, textarea, select, label { touch-action: manipulation; }
   .map-wrap:not(.full) .map-ctl { bottom: 70px; right: 17px; }
   .map-wrap.full .map-ctl { bottom: calc(80px + env(safe-area-inset-bottom)); }
 }
+
+/* Adressen aus Video */
+.vid-open { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.vid-open svg, .vid-pick svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.input-actions .vid-open { flex: none; padding-inline: 14px; }
+@media (max-width: 380px) { .input-actions .vid-open span { display: none; } }
+#q-video { margin-top: 8px; }
+.sheet.vid { display: flex; flex-direction: column; gap: 10px; }
+.vid-pick { display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; margin-top: 8px; }
+.vid-tips { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.vid-nokey { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); font-size: 14px; line-height: 1.45; }
+.linkish { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.vid-thumb { height: 220px; border-radius: 14px; overflow: hidden; background: var(--surface-2); display: grid; place-items: center; }
+.vid-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.vid-thumb img:not([src]) { display: none; }
+.vid-bar { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; margin-top: 4px; }
+.vid-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .4s ease; }
+.vid-state { text-align: center; font-weight: 600; margin: 6px 0; }
+.vid-sum .vs-nums { display: flex; gap: 10px; }
+.vid-sum .vs-nums span { flex: 1; padding: 10px; border-radius: 14px; background: var(--surface-2); text-align: center; font-size: 14px; }
+.vid-sum .vs-nums b { display: block; font-size: 26px; line-height: 1.1; }
+.vid-sum p { display: flex; gap: 6px; align-items: flex-start; margin: 10px 0 0; font-size: 14px; line-height: 1.4; }
+.vid-sum p svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.vid-sum .vs-ok { color: #12905A; font-weight: 600; }
+.vid-sum .vs-warn { color: #C2410C; font-weight: 600; }
+.vid-sum .vs-note { color: var(--muted); }
+#vid-lines { width: 100%; box-sizing: border-box; font: 15px/1.5 var(--sans); }

@@ -44,6 +44,7 @@ Heute (8–21):
 - **12–13:** Apple Karten nur auf Apple-Geräten, MAPS.ME per Intent-Link, Rückfrage vor „Zum Depot“.
 - **14–15:** Vektorkarte von OpenFreeMap mit Straßennamen und Hausnummern, Offline-Speichern (Vektorkacheln Zoom 0–14), eigener Dunkelmodus der Karte, Option „Andere Karten-App“ (geo:-Link).
 - **16–20:** Laderaum-Probefunktion: Fahrzeugwahl (Ford E-Transit, E-Transit Custom, StreetScooter Work/Work L/Work XL, Mercedes Sprinter, Vito, eigene Maße) mit Fotos, Grundriss nur vom Laderaum, 2–4 Bereiche nach Paketzahl, Zugang hinten/Seite/beides, Seitentür-Bereiche rechts/links geteilt, Bereiche selbst unterteilbar (Ganz, Rechts/Links, 4 Felder), Bereichsgrenzen verschiebbar, Stopp-Liste je Bereich von hinten nach vorn.
+- **Dez. 2026:** Adressen aus Video (`Vid` in app.js, `AI.video` in ai.js): Video vom Scanner aufnehmen/wählen → im Browser alle ~0,5 s das schärfste Bild (gleiche weglassen) → Gemini (24 Bilder je Anfrage, 2 überlappend) oder Groq-Vision (5 je Anfrage) liest jede Paket-Zeile → Teillisten über Überlappung zusammengefügt → gleiche Adressen = Paketzahl; Vergleich mit der Gesamtzahl „N Paket“ des Scanners. Außerdem: nächster Stopp rot, Karte zeigt nach dem Abhaken kurz den nächsten Stopp, Fahrzeugrichtung aus der Bewegung statt Kompass.
 - **21:** Überspringen (Pakete fahren zurück zum Depot): `route.done[id] = 'skip'`, eigene Zähler, Anzeige im „Geschafft“-Fenster und Verlauf.
 
 ## 5. Externe Dienste und Grenzen

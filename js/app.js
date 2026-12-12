@@ -1760,6 +1760,116 @@
   });
   $('#quick-close').onclick = closeQuick;
   $('#quick').addEventListener('click', e => { if (e.target.id === 'quick') closeQuick(); });
+
+  /* ---------- Adressen aus einem Video vom Zustellgerät ----------
+     Video → Bilder (im Browser, alle ~0,5 s das schärfste, gleiche weglassen) → KI liest die Paket-Zeilen → Adressen mit Paketzahl */
+  const Vid = {
+    run: 0,
+    open() {
+      if (!$('#quick').hidden) closeQuick();
+      this.show('start');
+      $('#vid-nokey').hidden = !!settings.aiKey;
+      $('#vid').hidden = false;
+    },
+    close() { this.run++; $('#vid').hidden = true; },
+    show(w) { ['start', 'work', 'result'].forEach(k => { $('#vid-' + k).hidden = k !== w; }); },
+    state(t, f) { $('#vid-state').textContent = t; if (f != null) $('#vid-fill').style.width = Math.round(Math.max(0, Math.min(1, f)) * 100) + '%'; },
+    /** Video-Datei → JPEG-Bilder (Daten-URLs) */
+    async frames(file, run) {
+      const url = URL.createObjectURL(file);
+      const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+      try {
+        await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('Das Video lässt sich hier nicht öffnen')); setTimeout(() => rej(new Error('Das Video lädt nicht')), 20000); });
+        let dur = v.duration;
+        if (!isFinite(dur)) { v.currentTime = 1e7; await new Promise(r => { v.onseeked = r; setTimeout(r, 3000); }); dur = v.duration; }
+        if (!isFinite(dur) || dur <= 0) throw new Error('Videolänge unbekannt');
+        const W = Math.min(720, v.videoWidth || 720), H = Math.round((v.videoHeight || 1280) * W / (v.videoWidth || 720));
+        const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', { willReadFrequently: true })]; };
+        const [ca, xa] = mk(W, H), [cb, xb] = mk(W, H);
+        const sw = 160, sh = Math.round(H * sw / W), [cs, xs] = mk(sw, sh);
+        const step = Math.max(0.25, Math.min(0.5, dur / 240));          // höchstens ~240 Stellen ansehen
+        const seek = t => new Promise(r => { const done = () => { v.removeEventListener('seeked', done); r(); }; v.addEventListener('seeked', done); v.currentTime = t; setTimeout(done, 1500); });
+        const gray = ctx => { xs.drawImage(ctx.canvas, 0, 0, sw, sh); const d = xs.getImageData(0, 0, sw, sh).data, g = new Float32Array(sw * sh); for (let i = 0; i < g.length; i++) g[i] = d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11; return g; };
+        const sharp = g => { let s = 0, s2 = 0, n = 0; for (let y = 1; y < sh - 1; y++) for (let x = 1; x < sw - 1; x++) { const i = y * sw + x, l = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - sw] - g[i + sw]; s += l; s2 += l * l; n++; } return s2 / n - (s / n) ** 2; };
+        const diff = (a, b) => { let d = 0; for (let i = 0; i < a.length; i++) d += Math.abs(a[i] - b[i]); return d / a.length; };
+        const out = []; let best = null, lastG = null, flip = false, winEnd = 1.0;
+        const keep = () => {
+          if (!best) return;
+          if (lastG && diff(best.g, lastG) < 2.2) { best = null; return; }          // Bild hat sich nicht bewegt
+          out.push(best.c.toDataURL('image/jpeg', .74)); lastG = best.g; $('#vid-img').src = out[out.length - 1]; best = null;
+        };
+        for (let t = Math.min(.1, dur / 2); t < dur; t += step) {
+          if (this.run !== run) throw new Error('abbruch');
+          await seek(t);
+          const [c, x] = flip ? [cb, xb] : [ca, xa];
+          x.drawImage(v, 0, 0, W, H);
+          const g = gray(x), sc = sharp(g);
+          if (t > winEnd) { keep(); winEnd += 1.0; }
+          if (!best || sc > best.sc) { best = { c, g, sc }; flip = !flip; }
+          this.state(`Bilder ausschneiden … ${Math.round(t / dur * 100)} %`, t / dur * .35);
+        }
+        keep();
+        return out;
+      } finally { URL.revokeObjectURL(url); v.removeAttribute('src'); v.load(); }
+    },
+    async go(file) {
+      if (!file) return;
+      if (!settings.aiKey) { $('#vid-nokey').hidden = false; return toast('Bitte zuerst einen KI-Schlüssel eintragen', 3500); }
+      const run = ++this.run;
+      this.show('work'); this.state('Video wird geöffnet …', 0); $('#vid-img').removeAttribute('src');
+      try {
+        const t0 = Date.now();
+        let frames = await this.frames(file, run);
+        if (!frames.length) throw new Error('Keine Bilder im Video gefunden');
+        if (frames.length > 90) frames = frames.filter((_, i) => i % Math.ceil(frames.length / 90) === 0);
+        this.state(`KI liest ${frames.length} Bilder …`, .4);
+        let tick = .4; const timer = setInterval(() => { if (this.run !== run) return clearInterval(timer); tick = Math.min(.93, tick + .01); $('#vid-fill').style.width = Math.round(tick * 100) + '%'; }, 600);
+        let res;
+        try { res = await AI.video(frames, settings.aiKey, Geo.streetNames(), (d, n) => { if (this.run === run && n > 1) this.state(`KI liest die Adressen … Teil ${d} von ${n}`); }); }
+        finally { clearInterval(timer); }
+        if (this.run !== run) return;
+        this.result(res, frames.length, Math.round((Date.now() - t0) / 1000));
+      } catch (e) {
+        if (this.run !== run || e.message === 'abbruch') return;
+        this.show('start'); toast(e.message || 'Video konnte nicht gelesen werden', 4500);
+      }
+    },
+    result(res, nFrames, sec) {
+      const fix = t => String(t || '').replace(/\bStr\.?(?=\s|$)/g, 'Straße').replace(/([a-zäöü])str\.?(?=\s|$)/gi, '$1straße').replace(/\s+/g, ' ').trim();
+      const groups = new Map();
+      for (const r of res.rows) {
+        const street = fix(r.street), num = String(r.number).replace(/\s+/g, '').toLowerCase();
+        const k = street.toLowerCase() + '|' + num;
+        const g = groups.get(k) || { street, num, pk: 0 }; g.pk++; groups.set(k, g);
+      }
+      const lines = [...groups.values()].map(g => `${g.street} ${g.num}${g.pk > 1 ? ' - ' + g.pk : ''}`);
+      const pk = res.rows.length;
+      this.lines = lines;
+      $('#vid-lines').value = lines.join('\n');
+      const ok = res.total ? res.total === pk : null;
+      $('#vid-sum').innerHTML = `<div class="vs-nums"><span><b>${pk}</b> Pakete</span><span><b>${lines.length}</b> Stopps</span></div>
+        ${ok === true ? `<p class="vs-ok">${ICON.check}<span>Stimmt mit dem Scanner überein (${res.total} Pakete)</span></p>`
+          : ok === false ? `<p class="vs-warn">${ICON.warn}<span>Scanner zeigt <b>${res.total}</b> Pakete, gefunden ${pk} – bitte kurz prüfen oder langsamer filmen</span></p>`
+          : `<p class="vs-note"><span>Gesamtzahl war im Video nicht zu sehen – bitte mit dem Scanner vergleichen</span></p>`}
+        <p class="tiny">${nFrames} Bilder · ${sec} s</p>`;
+      this.show('result');
+    },
+    add() {
+      const lines = $('#vid-lines').value.split('\n').map(x => x.trim()).filter(Boolean);
+      if (!lines.length) return toast('Keine Adressen');
+      const n = addAddresses(lines);
+      this.close();
+      toast(n ? `${n} Adresse${n > 1 ? 'n' : ''} aus dem Video übernommen` : 'Schon in der Liste – Pakete ergänzt', 3500);
+    },
+  };
+  document.querySelectorAll('.vid-open').forEach(b => b.onclick = () => Vid.open());
+  ['#vid-rec', '#vid-pick'].forEach(id => $(id).onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; Vid.go(f); });
+  $('#vid-close').onclick = () => Vid.close();
+  $('#vid').addEventListener('click', e => { if (e.target.id === 'vid') Vid.close(); });
+  $('#vid-cancel').onclick = () => { Vid.run++; Vid.show('start'); };
+  $('#vid-again').onclick = () => Vid.show('start');
+  $('#vid-add').onclick = () => Vid.add();
+  $('#vid-keys').onclick = () => { Vid.close(); openSettings(); sPage('keys'); };
   $('#q-add').onclick = () => { if (dict.active && dictTarget === $('#q-input')) { dict.stop(); } else quickSubmit(); };
   (function () {
     // Großes Mikrofon: antippen = an/aus, gedrückt halten = sprechen solange gehalten
