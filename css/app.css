@@ -1604,3 +1604,20 @@ button, a, input, textarea, select, label { touch-action: manipulation; }
 .gl-mk .pin.current + .pin-stem { background: var(--cur); }
 .mb-pin:not(.home) { background: var(--cur) !important; color: #fff !important; }
 .route li.current .num { background: var(--cur); color: #fff; }
+
+/* Kartenknöpfe Kompass / 3D / + / − : schmal, halbdurchsichtig, verdecken weniger.
+   Der Kompass erscheint nur, wenn die Karte gedreht oder geneigt ist (Antippen = wieder nach Norden). */
+.map-ctl { width: 36px; right: 20px; bottom: calc(268px + env(safe-area-inset-bottom)); border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 72%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent); box-shadow: 0 2px 8px rgba(0,0,0,.14); }
+.map-ctl button { width: 36px; height: 34px; color: color-mix(in srgb, var(--text) 85%, transparent); }
+.map-ctl button + button { border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.map-ctl svg { width: 17px; height: 17px; stroke-width: 2.2; }
+.map-ctl .tilt { font: 700 11px/1 var(--sans); letter-spacing: 0; }
+#map-compass .needle { width: 20px; height: 20px; }
+#map-compass:not(.turned) { display: none; }
+#map-compass.turned { opacity: 1; }
+@media (min-width: 960px) {
+  .map-wrap:not(.full) .map-ctl { bottom: 70px; right: 17px; }
+  .map-wrap.full .map-ctl { bottom: calc(80px + env(safe-area-inset-bottom)); }
+}
