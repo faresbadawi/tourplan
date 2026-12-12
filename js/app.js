@@ -990,7 +990,7 @@
         let h = null;
         if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;          // iPhone/iPad
         else if (e.absolute && typeof e.alpha === 'number') h = 360 - e.alpha;                // Android
-        if (h == null || (this.pos && this.pos.speed > 2.5)) return;                         // in Fahrt zählt die Fahrtrichtung
+        if (h == null || (this.pos && this.pos.speed > 2.5) || (this.moveT && Date.now() - this.moveT < 90000)) return;   // in Fahrt und kurz danach zählt die Fahrtrichtung, nicht der Kompass
         h = (h + ((screen.orientation && screen.orientation.angle) || 0)) % 360;
         this.heading = h; this.rotate();
       };
@@ -1006,7 +1006,19 @@
       this.watchId = navigator.geolocation.watchPosition(p => {
         const c = p.coords;
         this.pos = { lat: c.latitude, lon: c.longitude, speed: c.speed || 0, t: Date.now() };
-        if (c.heading != null && !isNaN(c.heading) && (c.speed || 0) > 2.5) { this.heading = c.heading; }
+        // Fahrtrichtung: GPS-Richtung beim Fahren, sonst aus der Bewegung (≥ 8 m seit dem letzten Punkt).
+        // Danach hält das Fahrzeug seine Richtung – der Kompass im Auto (Metall, Halterung) dreht es sonst oft verkehrt herum.
+        const now = Date.now();
+        if (c.heading != null && !isNaN(c.heading) && (c.speed || 0) > 2.5) { this.heading = c.heading; this.moveT = now; this.lastFix = { lat: c.latitude, lon: c.longitude }; }
+        else if (!this.lastFix) this.lastFix = { lat: c.latitude, lon: c.longitude };
+        else if ((c.accuracy || 99) <= 30) {
+          const lf = this.lastFix, d = Geo.haversine(lf.lat, lf.lon, c.latitude, c.longitude);
+          if (d >= 8) {
+            const r = Math.PI / 180, y = Math.sin((c.longitude - lf.lon) * r) * Math.cos(c.latitude * r);
+            const x = Math.cos(lf.lat * r) * Math.sin(c.latitude * r) - Math.sin(lf.lat * r) * Math.cos(c.latitude * r) * Math.cos((c.longitude - lf.lon) * r);
+            this.heading = (Math.atan2(y, x) / r + 360) % 360; this.moveT = now; this.lastFix = { lat: c.latitude, lon: c.longitude };
+          }
+        }
         this.show = snapRoad(this.pos, this.heading);            // angezeigt wird der Punkt auf der Straße (nie auf einem Gebäude)
         if (this.show.heading != null) this.roadHeading = this.show.heading;
         if (!this.marker) this.marker = new GLMarker([this.show.lat, this.show.lon], { z: 2000, html: this.html() }).addTo(m);
@@ -3360,5 +3372,12 @@
   if (!settings.onboarded || !settings.depot) startOnboarding(); else startApp();
   setTimeout(() => { const sp = $('#splash'); if (sp) { sp.classList.add('hide'); setTimeout(() => sp.remove(), 450); } }, 700);
 
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    const hadCtl = !!navigator.serviceWorker.controller; let reloaded = false;
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    }).catch(() => {});
+    // Neue Version übernommen → einmal neu laden, damit das Update sofort sichtbar ist (die Tour bleibt gespeichert)
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtl && !reloaded) { reloaded = true; location.reload(); } });
+  }
 })();
