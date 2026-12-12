@@ -548,7 +548,7 @@
       this.poiLayer = new GLLayer(this.map);
       this.setTiles();
       this.map.gl.on('style.load', () => { this.onBase(); Me.accDraw(); Van.restyle(); });
-      this.map.on('dragstart', () => { this.stopPlay(); Me.pause(); });
+      this.map.on('dragstart', () => { this.stopPlay(); this.peeking = 0; Me.pause(); });
       this.map.gl.on('rotate', () => { Me.rotate(); this.compassDraw(); }); this.map.gl.on('pitch', () => this.compassDraw());
       this.map.gl.on('pitchend', () => this.sync3d()); this.map.gl.on('rotateend', () => this.sync3d());
       this.map.gl.on('click', () => this.map.closePopup());
@@ -791,6 +791,28 @@
       this.lastFit = ''; this.render(true);
     },
     flyTo(p, zoom = 17, duration = .6) { if (this.map) this.map.flyTo([p.lat, p.lon], zoom, { duration }); },
+    /* Kurz zeigen, wo der nächste Stopp liegt: herauszoomen (Standort + Stopp), Blase aufblinken, dann zurück */
+    peeking: 0,
+    async peek(s) {
+      if (!this.map || !s || !Number.isFinite(s.lat) || this.playing) return;
+      const gl = this.map.gl, tok = ++this.peekTok || (this.peekTok = 1);
+      const wait = ms => new Promise(r => setTimeout(r, ms));
+      const me = Me.pos ? (Me.show || Me.pos) : null, follow = Me.following(), z0 = gl.getZoom();
+      this.peeking = tok;
+      this.map.closePopup();
+      if (me) {
+        const b = new maplibregl.LngLatBounds([me.lon, me.lat], [me.lon, me.lat]); b.extend([s.lon, s.lat]);
+        const P = this.map.pad(), H = gl.getContainer().clientHeight;
+        const cam = gl.cameraForBounds(b, { padding: { top: 90 + P.top, bottom: Math.min(H * .35, 110 + P.bottom), left: 60 + P.left, right: 60 + P.right }, maxZoom: 17, bearing: gl.getBearing() });
+        if (cam) gl.easeTo({ center: cam.center, zoom: Math.min(cam.zoom, 17), bearing: gl.getBearing(), duration: 1200, essential: true });
+      } else this.map.flyTo([s.lat, s.lon], 16, { duration: 1.2 });
+      await wait(1250); if (this.peeking !== tok) return;
+      const pin = this.pinEls[s.id]; if (pin) { pin.classList.remove('flash'); void pin.offsetWidth; pin.classList.add('flash'); }
+      await wait(1600); if (this.peeking !== tok) return;
+      this.peeking = 0;
+      if (follow && Me.following()) { const q = Me.show || Me.pos; this.map.flyTo([q.lat, q.lon], Math.max(z0, 17), { duration: 1.1 }); }
+      else if (!me || this.zoomOn()) this.map.flyTo([s.lat, s.lon], 17, { duration: 1.1 });
+    },
     visible() { return this.map && (this.full || wide() || (!$('#result').hidden && $('#map-wrap').getBoundingClientRect().bottom > 0)); },
     /* Route abspielen: Stopp für Stopp hinfliegen, dann wieder alles zeigen */
     playing: 0,
@@ -992,7 +1014,7 @@
         this.accPos = { lat: c.latitude, lon: c.longitude, r: c.accuracy }; this.accDraw();
         Map_.progress();
         this.rotate();
-        if (this.follow && !this.paused) {
+        if (this.follow && !this.paused && !Map_.peeking) {
           if (this.first) { m.setView([this.show.lat, this.show.lon], Math.max(m.getZoom(), 17)); this.first = false; }
           else m.panTo([this.show.lat, this.show.lon], { animate: true, duration: .5 });
         }
@@ -1942,7 +1964,7 @@
     if (openId === id) openId = null;
     persist(); renderResult(); justDone = null;
     const cur = currentIndex();
-    if (route.done[id] && cur !== -1 && Map_.visible() && Map_.zoomOn() && !Me.following()) setTimeout(() => Map_.flyTo(stopById(route.order[cur]), 17, 1.2), 350);
+    if (route.done[id] && cur !== -1 && Map_.visible() && (Map_.zoomOn() || Me.following())) setTimeout(() => Map_.peek(stopById(route.order[cur])), 350);
     if (route.done[id] && cur === -1) setTimeout(showDone, 500);
   }
 
@@ -1957,7 +1979,7 @@
     if (openId === id) openId = null;
     persist(); renderResult();
     const cur = currentIndex();
-    if (route.done[id] === 'skip' && cur !== -1 && Map_.visible() && Map_.zoomOn() && !Me.following()) setTimeout(() => Map_.flyTo(stopById(route.order[cur]), 17, 1.2), 350);
+    if (route.done[id] === 'skip' && cur !== -1 && Map_.visible() && (Map_.zoomOn() || Me.following())) setTimeout(() => Map_.peek(stopById(route.order[cur])), 350);
     if (route.done[id] === 'skip' && cur === -1) setTimeout(showDone, 500);
   }
   document.addEventListener('click', e => { const b = e.target.closest('[data-skip]'); if (b && route) skipStop(b.dataset.skip); });
@@ -2753,7 +2775,7 @@
       ${cur !== -1 || route.roundtrip ? `<a class="dock-btn primary" href="${navUrl(s)}" target="_blank" rel="noopener" aria-label="Navigieren">${ICON.nav}<span>Los</span></a>` : ''}</div>`;
     bar.hidden = false;
     fitStreet();
-    $('#mb-info').onclick = () => Map_.flyTo(s, 17, .8);
+    $('#mb-info').onclick = () => cur !== -1 ? Map_.peek(s) : Map_.flyTo(s, 17, .8);
   }
   /** Straße, Hausnummer und Bereich immer in einer Zeile: Schrift so weit verkleinern, bis alles passt */
   function fitStreet() {

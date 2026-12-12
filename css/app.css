@@ -1594,3 +1594,13 @@ button, a, input, textarea, select, label { touch-action: manipulation; }
   .map-wrap.full .map-ctl { bottom: calc(84px + env(safe-area-inset-bottom)); }
   .map-wrap.full .map-fab.locate { bottom: calc(16px + env(safe-area-inset-bottom)); }
 }
+
+/* Aktueller (nächster) Stopp: eigene, kräftige Farbe – sofort auf der Karte zu finden (bei roter Farbwahl: Violett) */
+:root { --cur: #E5322D; --cur-soft: rgba(229,50,45,.32); }
+:root[data-accent="red"] { --cur: #7C3AED; --cur-soft: rgba(124,58,237,.32); }
+.pin.current, .gl-mk .pin.current { background: var(--cur) !important; color: #fff !important; border-color: #fff;
+  box-shadow: 0 0 0 6px var(--cur-soft), 0 3px 10px rgba(0,0,0,.35); }
+.pin.current::after { border-color: var(--cur); }
+.gl-mk .pin.current + .pin-stem { background: var(--cur); }
+.mb-pin:not(.home) { background: var(--cur) !important; color: #fff !important; }
+.route li.current .num { background: var(--cur); color: #fff; }
