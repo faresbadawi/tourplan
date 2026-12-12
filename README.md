@@ -227,3 +227,9 @@ Lokal starten: `python3 -m http.server 8931` und http://127.0.0.1:8931 öffnen. 
 - Straßenliste: Verhörer werden direkt gegen deine DHL-Liste korrigiert (Schreibweise, Klang, abgeschnittene Namen), auch ohne Straßenverzeichnis; Straßen, die nicht in der Liste stehen, sind markiert. Das Diktat nimmt von mehreren erkannten Deutungen die, die am besten zu deiner Liste passt.
 - Standort als gelber 3D-Bus (three.js), kippt in der 3D-Ansicht mit und dreht sich in Fahrtrichtung.
 - Claude-Connector: prüft jede Adresse (✓ / ⚠ / ✗), optional gegen eine hinterlegte Straßenliste (`npx wrangler secret put STRASSEN`); Links öffnen in der App zuerst eine Vorschau mit allen Punkten auf der Karte.
+
+### Version 30
+- Karte: weniger Knöpfe. Kompass, 3D und Zoom sitzen in einer Leiste. „Zum Depot“ und „Nach dem Abhaken zum nächsten Stopp“ sind ins Tour-Menü gewandert.
+- Standort folgen bleibt an, bis du es selbst ausschaltest. Verschiebst du die Karte, pausiert das Folgen nur kurz (8 s).
+- Ladebereiche (A, B, C) sind standardmäßig aus und lassen sich in den Einstellungen einschalten.
+- Connector: Jeder Nutzer hat seine eigene Straßenliste (`…/<geheim>/<kennung>/mcp`), gespeichert in einem Durable Object. Neue Werkzeuge sind `strassenliste_speichern` und `strassenliste_anzeigen`. Zu jeder Adresse wird der Bezirk passend zur Hausnummer angezeigt.

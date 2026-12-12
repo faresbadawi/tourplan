@@ -3,6 +3,9 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
-  "vars": { "APP_URL": "https://faresbadawi.github.io/tourplan/" }
+  "vars": { "APP_URL": "https://faresbadawi.github.io/tourplan/" },
+  // Eigene Straßenliste pro Nutzer (…/<geheim>/<kennung>/mcp)
+  "durable_objects": { "bindings": [{ "name": "LISTEN", "class_name": "Listen" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Listen"] }]
   // Geheimer Pfad: npx wrangler secret put SECRET
 }

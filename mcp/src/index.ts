@@ -5,8 +5,20 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
+import { DurableObject } from 'cloudflare:workers';
+import { STARTLISTE } from './startliste';
 
-type Env = { APP_URL: string; SECRET?: string; STRASSEN?: string };
+type Env = { APP_URL: string; SECRET?: string; STRASSEN?: string; LISTEN?: DurableObjectNamespace<Listen> };
+
+/** Speicher pro Nutzer: ein Durable Object je Kennung, darin die Liste als Text. */
+export class Listen extends DurableObject {
+  async lesen(): Promise<string | null> { return (await this.ctx.storage.get<string>('liste')) ?? null; }
+  async schreiben(t: string) { await this.ctx.storage.put('liste', t); }
+}
+const store = (env: Env, user: string) => env.LISTEN!.get(env.LISTEN!.idFromName(user));
+/** Jeder Nutzer hat seine eigene Straßenliste: Connector-Adresse …/<geheim>/<kennung>/mcp (ohne Kennung = „standard“). */
+type Ctx = { env: Env; user: string; list: Entry[] };
+type Entry = { name: string; bez?: string; nr?: string };
 
 const INSTRUCTIONS = `Tourplan hilft einem Paketzusteller in Deutschland, seine Zustelltour zu planen.
 Ablauf: Der Nutzer diktiert oder tippt Adressen (oft mit Hörfehlern). Zerlege den Text selbst in einzelne Stopps:
@@ -19,7 +31,10 @@ was nicht in der Straßenliste des Zustellers steht und was unsicher ist.
 Zeig dem Nutzer IMMER zuerst diese Vorschau: kurze Liste der Stopps, Warnungen (⚠/✗) deutlich oben, mit Korrekturvorschlag.
 Bei ✗ oder ⚠ frag nach, ob du korrigieren sollst, und erstelle dann einen neuen Link.
 Den Link gibst du am Ende – er öffnet die App auf dem Handy; dort erscheint eine Vorschau mit allen Punkten auf der Karte,
-erst danach wird die Route berechnet. Antworte auf Deutsch, kurz.`;
+erst danach wird die Route berechnet. Antworte auf Deutsch, kurz.
+Straßenliste: Jeder Nutzer hat seine eigene Liste seines Zustellgebiets. Schickt der Nutzer seine Liste (Text oder Foto
+eines Straßenverzeichnisses), schreib sie vollständig ab (Abkürzung „Str.“ ausschreiben, Bezirk und Hausnummernbereich mitnehmen)
+und speichere sie mit strassenliste_speichern. strassenliste_anzeigen zeigt, was gespeichert ist.`;
 
 const Stop = z.object({
   adresse: z.string().min(3).describe('Straße und Hausnummer, z. B. „Hauptstraße 5“ oder „Am Markt 3a“'),
@@ -49,22 +64,51 @@ function lev(a: string, b: string) {
 }
 const streetOf = (a: string) => a.split(/[,\d]/)[0].trim();
 /** Straßenliste des Zustellers (Umgebungsvariable STRASSEN, eine Straße pro Zeile oder mit Komma/Semikolon getrennt) */
-const streetList = (env: Env) => (env.STRASSEN || '').split(/[\n;]+/).map(x => x.split(',')[0].trim()).filter(Boolean);
-function listCheck(list: string[], adresse: string): { ok: boolean; vorschlag?: string } {
+/** Liste lesen: eine Straße pro Zeile, optional „Straße | Bezirk | Hausnummern“ (z. B. „Dorfstraße | 07 | 37 bis 91; 40 bis 90“). */
+function parseList(text: string): Entry[] {
+  return text.split(/\n+/).map(l => l.trim()).filter(Boolean).map(l => {
+    const [name, bez, nr] = l.split('|').map(x => x.trim());
+    return { name: name.replace(/(?<=[a-zäöüß])str\.$/, 'straße').replace(/([ -])Str\.$/, '$1Straße'), bez: bez || undefined, nr: nr || undefined };
+  }).filter(e => e.name.length > 1);
+}
+const listText = (l: Entry[]) => l.map(e => [e.name, e.bez, e.nr].filter(Boolean).join(' | ')).join('\n');
+async function loadList(env: Env, user: string): Promise<Entry[]> {
+  const t = env.LISTEN ? await store(env, user).lesen() : null;
+  if (t != null) return parseList(t);
+  if (user === 'standard' && env.STRASSEN) return parseList(env.STRASSEN.replace(/;/g, '\n'));
+  return user === 'standard' ? parseList(STARTLISTE) : [];
+}
+/** Passt die Hausnummer zu „1 bis 115; 2 bis 102“ (Bereiche gleicher Parität = eine Straßenseite)? */
+function nrFits(spec: string, hn: string) {
+  const n = parseInt(hn, 10); if (!n) return true;
+  return spec.split(';').some(part => {
+    const m = part.match(/(\d+)[a-z]?\s*(?:bis\s*(\d+))?/i); if (!m) return false;
+    const a = +m[1], b = m[2] ? +m[2] : a;
+    return n >= a && n <= b && (a === b || a % 2 !== b % 2 || n % 2 === a % 2);
+  });
+}
+function listCheck(list: Entry[], adresse: string): { ok: boolean; vorschlag?: string; bezirk?: string } {
   if (!list.length) return { ok: true };
   const w = norm(streetOf(adresse)); if (!w) return { ok: true };
-  if (list.some(x => norm(x) === w)) return { ok: true };
+  const hits = list.filter(x => norm(x.name) === w);
+  if (hits.length) {
+    const hn = (adresse.match(/\d+/) || [''])[0];
+    const fit = hits.length === 1 ? hits : hits.filter(x => !x.nr || nrFits(x.nr, hn));
+    const bez = [...new Set((fit.length ? fit : hits).map(x => x.bez).filter(Boolean))];
+    return { ok: true, bezirk: bez.length ? 'Bezirk ' + bez.join('/') : undefined };
+  }
   let best = '', bd = 99;
-  for (const x of list) { const d = lev(w, norm(x)); if (d < bd) { bd = d; best = x; } }
+  for (const x of list) { const d = lev(w, norm(x.name)); if (d < bd) { bd = d; best = x.name; } }
   return { ok: false, vorschlag: bd <= Math.max(2, Math.round(w.length * .35)) ? best : undefined };
 }
 type Check = { icon: string; text: string };
-async function checkStops(env: Env, stopps: z.infer<typeof Stop>[], gegend?: string): Promise<{ checks: Check[]; skipped: boolean }> {
-  const list = streetList(env), checks: Check[] = [];
+async function checkStops(list: Entry[], stopps: z.infer<typeof Stop>[], gegend?: string): Promise<{ checks: Check[]; skipped: boolean }> {
+  const checks: Check[] = [];
   const geo = stopps.length <= 45;                          // Cloudflare Free: max. 50 Unteranfragen je Aufruf
   for (let i = 0; i < stopps.length; i += 3) {
     const part = await Promise.all(stopps.slice(i, i + 3).map(async (x): Promise<Check> => {
       const lc = listCheck(list, x.adresse), notes: string[] = [];
+      if (lc.bezirk) notes.push(lc.bezirk);
       if (!lc.ok) notes.push(`nicht in deiner Straßenliste${lc.vorschlag ? ` – meintest du „${lc.vorschlag}“?` : ''}`);
       let icon = lc.ok ? '✓' : '⚠';
       if (geo) {
@@ -85,7 +129,7 @@ async function checkStops(env: Env, stopps: z.infer<typeof Stop>[], gegend?: str
   return { checks, skipped: !geo };
 }
 
-function server(env: Env) {
+function server({ env, user, list }: Ctx) {
   const s = new McpServer({ name: 'tourplan', version: '1.0.0' }, { instructions: INSTRUCTIONS });
 
   s.registerTool('tour_link_erstellen', {
@@ -103,11 +147,11 @@ function server(env: Env) {
     if (typeof rundtour === 'boolean') data.r = rundtour;
     const url = `${env.APP_URL}#tour=${b64url(JSON.stringify(data))}`;
     const pk = stopps.reduce((a, x) => a + (x.pakete || 1), 0);
-    const { checks, skipped } = await checkStops(env, stopps, gegend);
+    const { checks, skipped } = await checkStops(list, stopps, gegend);
     const warn = checks.filter(c => c.icon !== '✓').length;
-    const list = checks.map((c, i) => `${c.icon} ${i + 1}. ${c.text}`).join('\n');
+    const zeilen = checks.map((c, i) => `${c.icon} ${i + 1}. ${c.text}`).join('\n');
     const head = warn ? `ACHTUNG: ${warn} von ${stopps.length} Stopps prüfen (✗ = nicht gefunden, ⚠ = unsicher / nicht in der Straßenliste).` : `Alle ${stopps.length} Stopps gefunden.`;
-    return { content: [{ type: 'text', text: `${head}\n${stopps.length} Stopps, ${pk} Pakete${reihenfolge_beibehalten ? ' (Reihenfolge bleibt)' : ' – die App sortiert nach Fahrzeit'}.${skipped ? '\n(Mehr als 45 Stopps: Adressen werden erst in der App geprüft.)' : ''}${streetList(env).length ? '' : '\n(Keine Straßenliste hinterlegt – Abgleich mit deiner DHL-Liste passiert in der App.)'}\n\n${list}\n\nLink zum Öffnen auf dem Handy (zeigt zuerst eine Vorschau mit Karte):\n${url}` }] };
+    return { content: [{ type: 'text', text: `${head}\n${stopps.length} Stopps, ${pk} Pakete${reihenfolge_beibehalten ? ' (Reihenfolge bleibt)' : ' – die App sortiert nach Fahrzeit'}.${skipped ? '\n(Mehr als 45 Stopps: Adressen werden erst in der App geprüft.)' : ''}${list.length ? '' : '\n(Noch keine Straßenliste gespeichert – schick mir dein Straßenverzeichnis, dann prüfe ich künftig dagegen.)'}\n\n${zeilen}\n\nLink zum Öffnen auf dem Handy (zeigt zuerst eine Vorschau mit Karte):\n${url}` }] };
   });
 
   s.registerTool('adressen_pruefen', {
@@ -128,16 +172,45 @@ function server(env: Env) {
     }
     return { content: [{ type: 'text', text: out.join('\n') }] };
   });
+  s.registerTool('strassenliste_speichern', {
+    title: 'Eigene Straßenliste speichern',
+    description: 'Speichert die Straßenliste des Zustellgebiets für diesen Nutzer (nur für ihn). Eine Straße pro Zeile, optional „Straße | Bezirk | Hausnummern“.',
+    inputSchema: {
+      strassen: z.string().min(3).describe('Eine Straße pro Zeile, z. B. „Dorfstraße | 07 | 37 bis 91; 40 bis 90“ oder nur „Ahornweg“'),
+      modus: z.enum(['ersetzen', 'ergaenzen', 'entfernen']).optional().describe('ersetzen (Standard) = ganze Liste neu; ergaenzen = hinzufügen; entfernen = diese Straßen löschen'),
+    },
+  }, async ({ strassen, modus }) => {
+    if (!env.LISTEN) return { content: [{ type: 'text', text: 'Speicher nicht eingerichtet.' }], isError: true };
+    const neu = parseList(strassen);
+    let out = neu;
+    if (modus === 'ergaenzen') out = [...list, ...neu.filter(n => !list.some(o => norm(o.name) === norm(n.name) && o.nr === n.nr))];
+    if (modus === 'entfernen') out = list.filter(o => !neu.some(n => norm(n.name) === norm(o.name)));
+    await store(env, user).schreiben(listText(out));
+    return { content: [{ type: 'text', text: `Gespeichert: ${new Set(out.map(e => e.name)).size} Straßen (${out.length} Einträge) für „${user}“.` }] };
+  });
+
+  s.registerTool('strassenliste_anzeigen', {
+    title: 'Eigene Straßenliste anzeigen',
+    description: 'Zeigt die gespeicherte Straßenliste dieses Nutzers, optional gefiltert.',
+    inputSchema: { suche: z.string().optional().describe('Nur Straßen, die diesen Text enthalten, oder eine Bezirksnummer') },
+  }, async ({ suche }) => {
+    if (!list.length) return { content: [{ type: 'text', text: 'Noch keine Straßenliste gespeichert.' }] };
+    const q = suche ? norm(suche) : '';
+    const rows = q ? list.filter(e => norm(e.name).includes(q) || e.bez === suche?.trim().padStart(2, '0')) : list;
+    return { content: [{ type: 'text', text: `${new Set(list.map(e => e.name)).size} Straßen gespeichert${q ? `, ${rows.length} Treffer` : ''}:\n${listText(rows.slice(0, 400))}` }] };
+  });
   return s;
 }
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const path = new URL(req.url).pathname;
-    const want = env.SECRET ? `/${env.SECRET}/mcp` : '/mcp';
-    if (path !== want) return new Response('Tourplan-Connector', { status: path === '/' ? 200 : 404 });
+    const base = env.SECRET ? `/${env.SECRET}` : '';
+    const m = path.startsWith(base + '/') ? path.slice(base.length).match(/^(?:\/([a-z0-9][a-z0-9-]{1,39}))?\/mcp$/i) : null;
+    if (!m) return new Response('Tourplan-Connector', { status: path === '/' ? 200 : 404 });
+    const user = (m[1] || 'standard').toLowerCase();
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-    await server(env).connect(transport);
+    await server({ env, user, list: await loadList(env, user) }).connect(transport);
     return transport.handleRequest(req);
   },
 };
