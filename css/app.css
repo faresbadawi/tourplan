@@ -1568,3 +1568,29 @@ button, a, input, textarea, select, label { touch-action: manipulation; }
 .lp-row.warn .lp-txt small { color: #B7791F; }
 .lp-acts .btn { margin-bottom: 8px; }
 .row-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; } .row-btns .btn { flex: 1 1 auto; }
+
+/* ===== Version 30: weniger Knöpfe, Kompass/Zoom-Leiste, Standort folgt dauerhaft ===== */
+.map-fab.zoomstop, .map-fab.depot, .map-wrap:not(.full) .map-fab.zoomstop { display: none !important; }
+.map-wrap .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group { display: none; }
+.map-wrap.full .map-fab.menu { top: calc(124px + env(safe-area-inset-top)); }
+.map-wrap.full .map-fab.fmic { top: calc(12px + env(safe-area-inset-top)); }
+.map-wrap.full .map-fab.flist { top: calc(76px + env(safe-area-inset-top)); }
+.map-ctl { position: absolute; z-index: 460; right: 12px; bottom: calc(272px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; width: 48px; border-radius: 16px; overflow: hidden; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 6px 18px rgba(0,0,0,.2); }
+.map-ctl button { width: 48px; height: 46px; border: 0; background: none; color: var(--text); display: grid; place-items: center; padding: 0; }
+.map-ctl button + button { border-top: 1px solid var(--border); }
+.map-ctl button:active { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.map-ctl svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.map-ctl .tilt { font: 800 14px/1 var(--sans); letter-spacing: -.02em; }
+.map-ctl .tilt.on { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; }
+#map-compass .needle { width: 28px; height: 28px; transition: transform .15s linear; }
+#map-compass:not(.turned) { opacity: .75; }
+.map-wrap:not(.full) .map-ctl { display: none; }
+.map-wrap.full .map-fab.locate { top: auto; bottom: calc(200px + env(safe-area-inset-bottom)); right: 10px; width: 56px; height: 56px; }
+.map-wrap.full .map-fab.locate svg { width: 26px; height: 26px; }
+.map-fab.locate.paused { background: var(--surface); color: var(--accent); border: 2px dashed var(--accent); }
+@media (min-width: 960px) {
+  .map-wrap:not(.full) .map-ctl { display: flex; bottom: 76px; }
+  .map-wrap:not(.full) .map-fab.locate { top: auto; bottom: 12px; }
+  .map-wrap.full .map-ctl { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .map-wrap.full .map-fab.locate { bottom: calc(16px + env(safe-area-inset-bottom)); }
+}

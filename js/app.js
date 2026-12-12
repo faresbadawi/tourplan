@@ -486,7 +486,6 @@
     constructor(el) {
       this.gl = new maplibregl.Map({ container: el, style: { version: 8, sources: {}, layers: [] }, center: [10, 51], zoom: 5,
         attributionControl: { compact: true }, maxPitch: 70, pitchWithRotate: true, dragRotate: true, touchPitch: true, fadeDuration: 150 });
-      this.gl.addControl(new maplibregl.NavigationControl({ showCompass: true, showZoom: true, visualizePitch: true }), 'bottom-right');
       this.openPop = null;
       const h = k => ({ enable: () => this.gl[k].enable(), disable: () => this.gl[k].disable() });
       this.dragging = { enable: () => { this.gl.dragPan.enable(); this.gl.dragRotate.enable(); }, disable: () => { this.gl.dragPan.disable(); this.gl.dragRotate.disable(); } };
@@ -549,8 +548,8 @@
       this.poiLayer = new GLLayer(this.map);
       this.setTiles();
       this.map.gl.on('style.load', () => { this.onBase(); Me.accDraw(); Van.restyle(); });
-      this.map.on('dragstart', () => { this.stopPlay(); if (Me.follow) { Me.follow = false; $('#map-locate').classList.remove('on'); } });
-      this.map.gl.on('rotate', () => Me.rotate());
+      this.map.on('dragstart', () => { this.stopPlay(); Me.pause(); });
+      this.map.gl.on('rotate', () => { Me.rotate(); this.compassDraw(); }); this.map.gl.on('pitch', () => this.compassDraw());
       this.map.gl.on('pitchend', () => this.sync3d()); this.map.gl.on('rotateend', () => this.sync3d());
       this.map.gl.on('click', () => this.map.closePopup());
       this.tileErr = 0;
@@ -573,6 +572,11 @@
       const tilted = gl.getPitch() > 5 || Math.abs(gl.getBearing()) > 2;
       gl.easeTo(tilted ? { pitch: 0, bearing: 0, duration: 600 } : { pitch: 60, zoom: Math.max(gl.getZoom(), 16.5), duration: 700 });
       if (!tilted) toast('3D: mit zwei Fingern hoch/runter wischen = neigen, drehen = drehen', 3200);
+    },
+    compassDraw() {
+      const gl = this.map && this.map.gl, n = $('#map-compass .needle'); if (!gl || !n) return;
+      n.style.transform = `rotate(${-gl.getBearing()}deg)`;
+      $('#map-compass').classList.toggle('turned', Math.abs(gl.getBearing()) > 1 || gl.getPitch() > 5);
     },
     sync3d() { const gl = this.map && this.map.gl; const b = $('#map-3d'); if (gl && b) b.classList.toggle('on', gl.getPitch() > 5); },
     async setTiles() {
@@ -653,8 +657,9 @@
       this.lastFit = key;
       setTimeout(() => {
         m.invalidateSize();
-        const nx = this.nextStop();
-        if (nx) m.setView([nx.lat, nx.lon], Math.max(17, m.getZoom() > 17.5 ? m.getZoom() : 17));
+        const nx = Me.following() ? null : this.nextStop();
+        if (Me.following()) { const q = Me.show || Me.pos; m.setView([q.lat, q.lon], Math.max(17, m.getZoom())); }
+        else if (nx) m.setView([nx.lat, nx.lon], Math.max(17, m.getZoom() > 17.5 ? m.getZoom() : 17));
         else if (bounds.length > 1) m.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 }); else m.setView(bounds[0], 13);
       }, 50);
     },
@@ -847,10 +852,14 @@
   $('#map-close').onclick = () => Map_.setFull(false);
   $('#map-layers').onclick = openLayerSheet;
   $('#map-3d').onclick = () => Map_.toggle3d();
+  $('#map-zin').onclick = () => Map_.map && Map_.map.gl.zoomIn({ duration: 250 });
+  $('#map-zout').onclick = () => Map_.map && Map_.map.gl.zoomOut({ duration: 250 });
+  $('#map-compass').onclick = () => { const gl = Map_.map && Map_.map.gl; if (gl) gl.easeTo({ bearing: 0, pitch: 0, duration: 500 }); };
   addEventListener('online', () => Map_.setTiles()); addEventListener('offline', () => Map_.setTiles());
   $('#map-zoom').onclick = () => Map_.toggleZoom();
   $('#map-locate').onclick = () => {
-    if (Me.follow) { Me.stop(); settings.meOff = true; persist(); toast('Standort ausgeschaltet'); }      // zweites Antippen = aus
+    if (Me.follow && Me.paused) { clearTimeout(Me.resumeT); Me.resume(); return; }                    // verschoben → sofort zurück zu dir
+    if (Me.follow) { Me.stop(); settings.meOff = true; settings.follow = false; persist(); toast('Standort ausgeschaltet – antippen zum Einschalten'); }      // nur Antippen schaltet aus
     else { settings.meOff = false; persist(); Me.start(true); toast('Karte folgt dir – nochmal tippen zum Ausschalten', 2800); }
   };
 
@@ -967,9 +976,9 @@
     },
     start(fromClick) {
       const m = Map_.ensure(); if (!m) return;
-      if (fromClick) { this.compass(true); this.follow = true; if (this.pos) m.flyTo([this.pos.lat, this.pos.lon], Math.max(m.getZoom(), 17), { duration: .6 }); }
-      $('#map-locate').classList.toggle('on', this.follow);
-      if (!this.dragWired) { this.dragWired = true; m.on('dragstart', () => { this.follow = false; $('#map-locate').classList.remove('on'); }); }
+      this.follow = settings.follow !== false;
+      if (fromClick) { this.compass(true); this.follow = true; settings.follow = true; persist(); this.paused = 0; const q = this.show || this.pos; if (q) m.flyTo([q.lat, q.lon], Math.max(m.getZoom(), 17), { duration: .6 }); }
+      this.btn();
       if (this.watchId != null) return;
       if (!navigator.geolocation) return toast('Standort wird hier nicht unterstützt');
       this.watchId = navigator.geolocation.watchPosition(p => {
@@ -983,7 +992,7 @@
         this.accPos = { lat: c.latitude, lon: c.longitude, r: c.accuracy }; this.accDraw();
         Map_.progress();
         this.rotate();
-        if (this.follow) {
+        if (this.follow && !this.paused) {
           if (this.first) { m.setView([this.show.lat, this.show.lon], Math.max(m.getZoom(), 17)); this.first = false; }
           else m.panTo([this.show.lat, this.show.lon], { animate: true, duration: .5 });
         }
@@ -1004,11 +1013,26 @@
     },
     stop() {                     // Standort ganz ausschalten: Anzeige weg, kein Mitlaufen, keine GPS-Abfrage mehr
       if (this.watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(this.watchId);
+      clearTimeout(this.resumeT); this.paused = 0;
       this.watchId = null; this.follow = false; this.first = true; this.pos = null; this.show = null; this.roadHeading = null;
       if (this.marker) this.marker.remove();
       if (Van.obj) Van.obj.hide();
       this.marker = null; this.accPos = null; this.accDraw();
       $('#map-locate').classList.remove('on');
+    },
+    /** Folgen bleibt an, bis du es ausschaltest. Karte verschieben pausiert nur kurz (8 s), dann springt sie zurück zu dir. */
+    following() { return this.follow && !this.paused && !!this.pos; },
+    btn() { const b = $('#map-locate'); b.classList.toggle('on', this.follow && !this.paused); b.classList.toggle('paused', this.follow && !!this.paused); },
+    pause() {
+      if (!this.follow) return;
+      this.paused = Date.now(); this.btn();
+      clearTimeout(this.resumeT);
+      this.resumeT = setTimeout(() => this.resume(), 8000);
+    },
+    resume() {
+      if (!this.follow) return;
+      this.paused = 0; this.btn();
+      const q = this.show || this.pos; if (q && Map_.map) Map_.map.panTo([q.lat, q.lon], { duration: .6 });
     },
     auto() {                     // Standort schon erlaubt → im Vollbild gleich anzeigen (ohne Nachfrage), außer du hast ihn ausgeschaltet
       if (settings.meOff || this.watchId != null || !navigator.permissions) return;
@@ -1918,7 +1942,7 @@
     if (openId === id) openId = null;
     persist(); renderResult(); justDone = null;
     const cur = currentIndex();
-    if (route.done[id] && cur !== -1 && Map_.visible() && Map_.zoomOn()) setTimeout(() => Map_.flyTo(stopById(route.order[cur]), 17, 1.2), 350);
+    if (route.done[id] && cur !== -1 && Map_.visible() && Map_.zoomOn() && !Me.following()) setTimeout(() => Map_.flyTo(stopById(route.order[cur]), 17, 1.2), 350);
     if (route.done[id] && cur === -1) setTimeout(showDone, 500);
   }
 
@@ -1933,7 +1957,7 @@
     if (openId === id) openId = null;
     persist(); renderResult();
     const cur = currentIndex();
-    if (route.done[id] === 'skip' && cur !== -1 && Map_.visible() && Map_.zoomOn()) setTimeout(() => Map_.flyTo(stopById(route.order[cur]), 17, 1.2), 350);
+    if (route.done[id] === 'skip' && cur !== -1 && Map_.visible() && Map_.zoomOn() && !Me.following()) setTimeout(() => Map_.flyTo(stopById(route.order[cur]), 17, 1.2), 350);
     if (route.done[id] === 'skip' && cur === -1) setTimeout(showDone, 500);
   }
   document.addEventListener('click', e => { const b = e.target.closest('[data-skip]'); if (b && route) skipStop(b.dataset.skip); });
@@ -2173,9 +2197,9 @@
   /** Ladebereich (0 = A …) eines Stopps, wenn ein Fahrzeug gewählt ist */
   const zoneIdx = id => (settings.vehicle && route ? loadZones(settings.zoneN || 3).zoneOf[id] : null);
   /** Ladebereich (A, B, C …) an den Blasen und in der Leiste zeigen? (Einstellungen → Darstellung & Karte) */
-  function zonesOnMap() { return settings.zonesOnMap !== false; }
+  function zonesOnMap() { return settings.zonesOnMap === true; }   // Ladebereiche standardmäßig aus
   const zoneChip = id => {
-    if (!settings.vehicle || settings.zonesInList === false || !route) return '';
+    if (!settings.vehicle || settings.zonesInList !== true || !route) return '';
     const z = loadZones(settings.zoneN || 3).zoneOf[id]; if (z == null) return '';
     return `<span class="zc" style="--zc:${ZONE_COLORS[z]}" title="Ladebereich ${ZONE_LETTERS[z]}">${ZONE_LETTERS[z]}</span>`;
   };
@@ -2335,7 +2359,7 @@
       <h3 class="mini">Grenzen anpassen ${L.manual ? '<button type="button" class="link" data-cutreset>Automatisch</button>' : '<small class="muted">(automatisch nach Paketzahl)</small>'}</h3>
       <div class="cuts">${steppers}</div>
       ${route ? '' : '<p class="ld-empty">Noch ohne Optimierung – die Reihenfolge entspricht deiner Liste.</p>'}
-      <label class="switch"><input type="checkbox" id="ld-chips" ${settings.zonesInList === false ? '' : 'checked'}><span class="track"><span class="thumb"></span></span><span>Bereich (A, B, C …) in der Route anzeigen</span></label>`}
+      <label class="switch"><input type="checkbox" id="ld-chips" ${settings.zonesInList === true ? 'checked' : ''}><span class="track"><span class="thumb"></span></span><span>Bereich (A, B, C …) in der Route anzeigen</span></label>`}
     </div>`);
   }
   /** Fenster mit allen Stopps eines Bereichs, nach Feldern gegliedert – von hinten nach vorn */
@@ -2402,6 +2426,8 @@
         : sec.length ? `<button class="menu-item" data-menu="google">${NAV.google.icon}<span><b>Route in Google Maps</b><small>${open} Stopps in ${sec.length} Abschnitten</small></span>${CHEV}</button>` : ''}
       <button class="menu-item${route.manual ? '' : ' now'}" data-menu="reopt" ${open < 2 ? 'disabled' : ''}>${ICON.route}<span><b>${route.manual ? 'Offene Stopps optimieren' : 'Offene Stopps neu optimieren'}</b><small>Kürzeste Strecke · erledigte bleiben stehen</small></span>${route.manual ? '' : ICON.check}</button>
       <button class="menu-item${route.manual ? ' now' : ''}" data-menu="keep" ${open < 2 ? 'disabled' : ''}>${ICON.list}<span><b>Reihenfolge wie eingegeben</b><small>Ohne Optimierung, z. B. DHL-Sortierfolge</small></span>${route.manual ? ICON.check : ''}</button>
+      <button class="menu-item" data-menu="depot">${ICON.home}<span><b>Zum Depot fahren</b><small>${esc(settings.depot ? settings.depot.name : '')}</small></span>${CHEV}</button>
+      <button class="menu-item${Map_.zoomOn() ? ' now' : ''}" data-menu="zoom">${PIN_ICON}<span><b>Nach dem Abhaken zum nächsten Stopp</b><small>${Map_.zoomOn() ? 'An' : 'Aus'} – wenn „Standort folgen“ aus ist</small></span>${Map_.zoomOn() ? ICON.check : ''}</button>
       <button class="menu-item" data-menu="prio">${ICON.road}<span><b>Straßen-Reihenfolge</b><small>Straßen zuerst oder zuletzt fahren</small></span>${CHEV}</button>
       <button class="menu-item" data-menu="share"><svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/></svg><span><b>Liste teilen oder kopieren</b><small>Reihenfolge als Text</small></span></button>
       <button class="menu-item" data-menu="reset"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4h4"/></svg><span><b>Alle Haken zurücksetzen</b></span></button>
@@ -2522,6 +2548,8 @@
       const a = m.dataset.menu;
       if (a === 'google') return openGoogleSheet();
       if (a === 'prio') return openPrioSheet();
+      if (a === 'depot') { closeSheet(); return $('#top-depot').onclick(); }
+      if (a === 'zoom') { closeSheet(); return Map_.toggleZoom(); }
       closeSheet();
       if (a === 'reopt') { plan(true); toast('Offene Stopps werden neu sortiert …'); }
       if (a === 'keep') { plan('keep'); toast('Reihenfolge wie eingegeben – ohne Optimierung'); }

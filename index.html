@@ -200,7 +200,12 @@
             <button class="map-fab locate" id="map-locate" aria-label="Mein Standort"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
             <button class="map-fab zoomstop" id="map-zoom" aria-label="Zum nächsten Stopp zoomen an/aus"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span>Stopp</span></button>
             <button class="map-fab depot" id="map-depot" aria-label="Zum Depot" hidden><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg></button>
-            <button class="map-fab tilt" id="map-3d" aria-label="3D-Ansicht an/aus"><span>3D</span></button>
+            <div class="map-ctl" id="map-ctl">
+              <button id="map-compass" aria-label="Nach Norden ausrichten"><svg viewBox="0 0 24 24" class="needle"><path d="M12 3 15.5 12h-7z" fill="#E5484D" stroke="none"/><path d="M12 21 8.5 12h7z" fill="currentColor" stroke="none" opacity=".45"/></svg></button>
+              <button class="tilt" id="map-3d" aria-label="3D-Ansicht an/aus"><span>3D</span></button>
+              <button id="map-zin" aria-label="Hineinzoomen"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+              <button id="map-zout" aria-label="Herauszoomen"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+            </div>
             <button class="map-fab fmic" id="map-mic" aria-label="Adressen hinzufügen (sprechen oder tippen)" hidden><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
             <button class="map-fab flist" id="map-list" aria-label="Alle Stopps" hidden><svg viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.5" cy="6.5" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="17.5" r="1.2"/></svg></button>
             <button class="map-fab menu" id="map-menu" aria-label="Tour-Menü" hidden><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
