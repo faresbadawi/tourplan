@@ -1825,7 +1825,7 @@
         this.state(`KI liest ${frames.length} Bilder …`, .4);
         let tick = .4; const timer = setInterval(() => { if (this.run !== run) return clearInterval(timer); tick = Math.min(.93, tick + .01); $('#vid-fill').style.width = Math.round(tick * 100) + '%'; }, 600);
         let res;
-        try { res = await AI.video(frames, settings.aiKey, Geo.streetNames(), (d, n) => { if (this.run === run && n > 1) this.state(`KI liest die Adressen … Teil ${d} von ${n}`); }); }
+        try { res = await AI.video(frames, settings.aiKey, Geo.streetNames(), (d, n, msg) => { if (this.run === run && (n > 1 || msg)) this.state(msg ? `${msg} Teil ${d} von ${n} fertig` : `KI liest die Adressen … Teil ${d} von ${n}`); }); }
         finally { clearInterval(timer); }
         if (this.run !== run) return;
         this.result(res, frames.length, Math.round((Date.now() - t0) / 1000));

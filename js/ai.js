@@ -116,19 +116,42 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street
     const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST', signal: AbortSignal.timeout(timeout),
       headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, temperature: 0, max_completion_tokens: 8000, response_format: { type: 'json_object' }, messages: [{ role: 'user', content }] }),
+      body: JSON.stringify({ model, temperature: 0, max_completion_tokens: 3000, response_format: { type: 'json_object' }, messages: [{ role: 'user', content }] }),
     });
-    if (!r.ok) { let m = 'Fehler ' + r.status; try { m = (await r.json()).error.message || m; } catch (_) {} const e = new Error(r.status === 401 ? 'Schlüssel ungültig' : r.status === 429 ? 'KI-Kontingent kurz erschöpft – gleich nochmal' : m); e.model = r.status === 404 || (r.status === 400 && /model/i.test(m)); throw e; }
+    if (!r.ok) {
+      let m = 'Fehler ' + r.status; try { m = (await r.json()).error.message || m; } catch (_) {}
+      const e = new Error(r.status === 401 ? 'Groq-Schlüssel ungültig' : r.status === 429 ? 'Groq-Kontingent erschöpft' : r.status === 413 ? 'Bilder zu groß für Groq' : 'Groq: ' + m);
+      e.model = r.status === 404 || (r.status === 400 && /model/i.test(m) && !/image/i.test(m));
+      if (r.status === 429 || r.status >= 500) {                                  // Groq sagt, wie lange man warten soll
+        const ra = +r.headers.get('retry-after'), mm = m.match(/try again in\s*(?:(\d+)m)?\s*([\d.]+)s/i);
+        e.wait = ra > 0 ? ra : mm ? (+(mm[1] || 0)) * 60 + +mm[2] : 12;
+        e.daily = /per day|\bRPD\b|\bTPD\b/i.test(m);
+      }
+      throw e;
+    }
     const j = await r.json();
     return ((j.choices || [])[0] || {}).message?.content || '';
   }
-  async function visionAsk(key, prompt, frames, timeout) {
+  async function visionAsk(key, prompt, frames, timeout, onWait) {
     const k = kind(key), list = k === 'groq' ? GROQ_VISION : GEMINI_MODELS, fn = k === 'groq' ? groqVision : geminiVision, gk = k + 'V';
     let last;
     for (const m of good[gk] ? [good[gk], ...list.filter(x => x !== good[gk])] : list) {
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < 8; attempt++) {
         try { const t = await fn(key, m, prompt, frames, timeout); good[gk] = m; return parseJson(t); }
-        catch (e) { last = e; if (e.model) break; if (attempt || /Schlüssel/.test(e.message)) throw e; await new Promise(r => setTimeout(r, 1500)); }
+        catch (e) {
+          last = e;
+          if (e.model) break;
+          if (/Schlüssel|zu groß/.test(e.message) || e.daily) throw e.daily ? new Error('Groq-Tageskontingent aufgebraucht – morgen wieder, oder Gemini-Schlüssel nehmen') : e;
+          if (e.wait) {                                                          // Minuten-Kontingent: abwarten und weiter
+            if (attempt >= 7) throw e;
+            const sec = Math.min(65, Math.ceil(e.wait) + 1);
+            onWait && onWait(sec);
+            await new Promise(r => setTimeout(r, sec * 1000));
+            continue;
+          }
+          if (e instanceof SyntaxError || attempt >= 1) throw attempt >= 1 && e instanceof SyntaxError ? new Error('KI-Antwort unlesbar – nochmal versuchen') : e;
+          await new Promise(r => setTimeout(r, 2000));
+        }
       }
     }
     throw last;
@@ -136,10 +159,12 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street
 
   /** frames: JPEG-Daten-URLs in Video-Reihenfolge → { total, rows } */
   async function video(frames, key, streets, onStep) {
-    const seen = new Set(), names = [];
-    for (const s of streets || []) { if (seen.has(s.n)) continue; seen.add(s.n); names.push(s.n); if (names.length >= 500) break; }
-    const prompt = VIDEO_RULES + (names.length ? `\nStraßennamen wenn möglich genau so schreiben wie in dieser Liste: ${names.join('; ')}` : '');
     const groq = kind(key) === 'groq';
+    // Groq (kostenlos): wenige Wörter pro Minute → Straßenliste weglassen (die App gleicht danach selbst ab), höchstens 40 Bilder
+    if (groq && frames.length > 40) { const st = frames.length / 40; frames = Array.from({ length: 40 }, (_, i) => frames[Math.floor(i * st)]); }
+    const seen = new Set(), names = [];
+    if (!groq) for (const s of streets || []) { if (seen.has(s.n)) continue; seen.add(s.n); names.push(s.n); if (names.length >= 500) break; }
+    const prompt = VIDEO_RULES + (names.length ? `\nStraßennamen wenn möglich genau so schreiben wie in dieser Liste: ${names.join('; ')}` : '');
     const size = groq ? 5 : 24, overlap = groq ? 1 : 2;          // Groq: höchstens 5 Bilder je Anfrage
     const chunks = [];
     for (let i = 0; i < frames.length; i += size - overlap) { chunks.push(frames.slice(i, i + size)); if (i + size >= frames.length) break; }
@@ -147,11 +172,11 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street
     const worker = async () => {
       while (next < chunks.length) {
         const i = next++;
-        res[i] = await visionAsk(key, prompt, chunks[i], 150000);
+        res[i] = await visionAsk(key, prompt, chunks[i], 150000, sec => onStep && onStep(done, chunks.length, `Groq-Kontingent: kurz warten (${sec} s) …`));
         onStep && onStep(++done, chunks.length);
       }
     };
-    await Promise.all(Array.from({ length: Math.min(groq ? 3 : 4, chunks.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(groq ? 1 : 4, chunks.length) }, worker));     // Groq nacheinander
     let rows = [], total = null;
     for (const r of res) {
       const rs = (r.rows || []).filter(x => x && x.street && x.number != null && String(x.number).trim());
