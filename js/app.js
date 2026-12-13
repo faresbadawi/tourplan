@@ -1576,10 +1576,10 @@
   /** Text → Adresszeilen: mit Gemini-Schlüssel per KI, sonst (oder bei Fehler) mit der eigenen Erkennung */
   let aiBusy = false;
   async function toLines(raw, busyEl) {
-    if (!settings.aiKey || !raw.trim() || !window.AI) return parseText(raw);
+    if (!textKey() || !raw.trim() || !window.AI) return parseText(raw);
     aiBusy = true; if (busyEl) busyEl.classList.add('loading');
     try {
-      const lines = await AI.parse(raw, settings.aiKey, Geo.streetNames());
+      const lines = await AI.parse(raw, textKey(), Geo.streetNames());
       if (lines.length) return lines;
     } catch (e) { toast('KI gerade nicht erreichbar – normale Erkennung', 3000); }
     finally { aiBusy = false; if (busyEl) busyEl.classList.remove('loading'); }
@@ -1705,7 +1705,7 @@
   async function quickSubmit() {
     if (aiBusy) return;
     const ta = $('#q-input');
-    if (settings.aiKey && ta.value.trim()) $('#q-state').textContent = 'KI sortiert die Adressen …';
+    if (textKey() && ta.value.trim()) $('#q-state').textContent = 'KI sortiert die Adressen …';
     const lines = await toLines(ta.value, $('#q-add'));
     $('#q-state').textContent = dict.active ? 'Ich höre zu … zum Beenden antippen' : 'Antippen und sprechen';
     if (!lines.length) return;
@@ -1763,12 +1763,15 @@
 
   /* ---------- Adressen aus einem Video vom Zustellgerät ----------
      Video → Bilder (im Browser, alle ~0,5 s das schärfste, gleiche weglassen) → KI liest die Paket-Zeilen → Adressen mit Paketzahl */
+  /** Zwei Schlüssel: oben für diktierte Sätze (z. B. Groq), unten Gemini für Videos – fehlt einer, gilt der andere */
+  const textKey = () => settings.aiKey || settings.geminiKey || '';
+  const videoKey = () => settings.geminiKey || settings.aiKey || '';
   const Vid = {
     run: 0,
     open() {
       if (!$('#quick').hidden) closeQuick();
       this.show('start');
-      $('#vid-nokey').hidden = !!settings.aiKey;
+      $('#vid-nokey').hidden = !!videoKey();
       $('#vid').hidden = false;
     },
     close() { this.run++; $('#vid').hidden = true; },
@@ -1814,7 +1817,7 @@
     },
     async go(file) {
       if (!file) return;
-      if (!settings.aiKey) { $('#vid-nokey').hidden = false; return toast('Bitte zuerst einen KI-Schlüssel eintragen', 3500); }
+      if (!videoKey()) { $('#vid-nokey').hidden = false; return toast('Bitte zuerst einen KI-Schlüssel eintragen', 3500); }
       const run = ++this.run;
       this.show('work'); this.state('Video wird geöffnet …', 0); $('#vid-img').removeAttribute('src');
       try {
@@ -1825,7 +1828,7 @@
         this.state(`KI liest ${frames.length} Bilder …`, .4);
         let tick = .4; const timer = setInterval(() => { if (this.run !== run) return clearInterval(timer); tick = Math.min(.93, tick + .01); $('#vid-fill').style.width = Math.round(tick * 100) + '%'; }, 600);
         let res;
-        try { res = await AI.video(frames, settings.aiKey, Geo.streetNames(), (d, n, msg) => { if (this.run === run && (n > 1 || msg)) this.state(msg ? `${msg} Teil ${d} von ${n} fertig` : `KI liest die Adressen … Teil ${d} von ${n}`); }); }
+        try { res = await AI.video(frames, videoKey(), Geo.streetNames(), (d, n, msg) => { if (this.run === run && (n > 1 || msg)) this.state(msg ? `${msg} Teil ${d} von ${n} fertig` : `KI liest die Adressen … Teil ${d} von ${n}`); }); }
         finally { clearInterval(timer); }
         if (this.run !== run) return;
         this.result(res, frames.length, Math.round((Date.now() - t0) / 1000));
@@ -3326,11 +3329,12 @@
     $('#s-tomtom').value = settings.tomtom || '';
     $('#s-here').value = settings.here || '';
     $('#s-ai-key').value = settings.aiKey || '';
+    $('#s-gem-key').value = settings.geminiKey || '';
     renderIndexInfo();
     const ar = settings.area || [];
     const ds = settings.deliveryStreets || [];
     $('#s-area-sum').textContent = `${ar.length ? ar.length + ' Orte' : 'Gebiet offen'}${ds.length ? ' · ' + ds.length + ' Straßen' : ''}`;
-    $('#s-keys-sum').textContent = [settings.here ? 'HERE ✓' : 'HERE –', settings.tomtom ? 'TomTom ✓' : 'TomTom –', settings.aiKey ? 'KI ✓' : 'KI –'].join(' · ');
+    $('#s-keys-sum').textContent = [settings.here ? 'HERE ✓' : 'HERE –', settings.tomtom ? 'TomTom ✓' : 'TomTom –', settings.aiKey ? 'KI ✓' : 'KI –', settings.geminiKey ? 'Gemini ✓' : ''].filter(Boolean).join(' · ');
     sPage('main');
     $('#settings').hidden = false;
   }
@@ -3379,6 +3383,7 @@
     settings.tomtom = $('#s-tomtom').value.trim();
     settings.here = $('#s-here').value.trim();
     settings.aiKey = $('#s-ai-key').value.trim();
+    settings.geminiKey = $('#s-gem-key').value.trim();
     Geo.setKeys({ tomtom: settings.tomtom, here: settings.here });
     applyArea(); Map_.setTiles(); renderAreaCard();
     persist(); closeSettings(); renderStops(); renderResult();
@@ -3424,6 +3429,14 @@
   $('#s-ai-test').onclick = async () => {
     const k = $('#s-ai-key').value.trim(), note = $('#s-ai-note');
     if (!k) { note.textContent = 'Erst einen Schlüssel eintragen.'; return; }
+    note.textContent = 'Teste …';
+    try { const m = await AI.test(k); note.textContent = `✓ Schlüssel funktioniert (${m}). Mit „Speichern“ übernehmen.`; }
+    catch (e) { note.textContent = 'Schlüssel wird nicht angenommen: ' + e.message; }
+  };
+  $('#s-gem-test').onclick = async () => {
+    const k = $('#s-gem-key').value.trim(), note = $('#s-gem-note');
+    if (!k) { note.textContent = 'Erst einen Schlüssel eintragen.'; return; }
+    if (!/^AIza/.test(k)) { note.textContent = 'Das ist kein Gemini-Schlüssel – der beginnt mit „AIza“. Groq-Schlüssel bitte oben eintragen.'; return; }
     note.textContent = 'Teste …';
     try { const m = await AI.test(k); note.textContent = `✓ Schlüssel funktioniert (${m}). Mit „Speichern“ übernehmen.`; }
     catch (e) { note.textContent = 'Schlüssel wird nicht angenommen: ' + e.message; }

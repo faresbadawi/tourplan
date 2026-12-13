@@ -335,13 +335,20 @@
           <span>Intelligente Text-Erkennung<br><small>Zahlwörter, Paketzahlen und mehrere Adressen in einem Satz verstehen</small></span>
         </label>
         <h3 class="mini">KI für diktierte Sätze <em class="opt">optional · kostenlos</em></h3>
-        <label class="field"><span>KI-Schlüssel <em>kostenlos: Gemini (aistudio.google.com, am besten für Videos) oder Groq (console.groq.com)</em></span>
+        <label class="field"><span>KI-Schlüssel für diktierte Sätze <em>kostenlos: Groq (console.groq.com) oder Gemini</em></span>
           <div class="input-row">
             <input id="s-ai-key" type="text" autocomplete="off" spellcheck="false" placeholder="AIza… oder gsk_…  (leer = ohne KI)">
             <button class="btn ghost" id="s-ai-test">Testen</button>
           </div>
         </label>
         <p class="sheet-note" id="s-ai-note">Mit Schlüssel ordnet eine schnelle KI (Groq) lange diktierte Sätze in Straße, Hausnummer, Ort und Pakete – passend zu den Straßen deines Gebiets. Dafür gehen der Text und Straßennamen an Groq.</p>
+        <label class="field"><span>Gemini-Schlüssel für Videos vom Scanner <em>kostenlos: aistudio.google.com → Get API key</em></span>
+          <div class="input-row">
+            <input id="s-gem-key" type="text" autocomplete="off" spellcheck="false" placeholder="AIza…  (leer = oberen Schlüssel nehmen)">
+            <button class="btn ghost" id="s-gem-test">Testen</button>
+          </div>
+        </label>
+        <p class="sheet-note" id="s-gem-note">Videos liest Gemini am genauesten. Ist hier ein Schlüssel eingetragen, nimmt die App ihn für Videos – der obere (z. B. Groq) bleibt für diktierte Sätze.</p>
         <h3 class="mini">Genauere Hausnummern <em class="opt">optional</em></h3>
         <label class="field"><span>HERE-Schlüssel <em>auf platform.here.com</em></span>
           <div class="input-row">
