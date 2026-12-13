@@ -3436,7 +3436,7 @@
   $('#s-gem-test').onclick = async () => {
     const k = $('#s-gem-key').value.trim(), note = $('#s-gem-note');
     if (!k) { note.textContent = 'Erst einen Schlüssel eintragen.'; return; }
-    if (!/^AIza/.test(k)) { note.textContent = 'Das ist kein Gemini-Schlüssel – der beginnt mit „AIza“. Groq-Schlüssel bitte oben eintragen.'; return; }
+    if (/^gsk_/i.test(k)) { note.textContent = 'Das ist ein Groq-Schlüssel (gsk_…) – den bitte oben eintragen. Hier gehört der Schlüssel von aistudio.google.com hin.'; return; }
     note.textContent = 'Teste …';
     try { const m = await AI.test(k); note.textContent = `✓ Schlüssel funktioniert (${m}). Mit „Speichern“ übernehmen.`; }
     catch (e) { note.textContent = 'Schlüssel wird nicht angenommen: ' + e.message; }

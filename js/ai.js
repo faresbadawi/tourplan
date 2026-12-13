@@ -1,11 +1,11 @@
 /* Optionale KI-Texterkennung: Groq (kostenloser Schlüssel „gsk_…“ von console.groq.com).
    Zerlegt diktierten Text in Adressen und gleicht Straßennamen mit dem eigenen Gebiet ab.
-   (Ein Google-Gemini-Schlüssel „AIza…“ wird ebenfalls erkannt.) */
+   (Jeder andere Schlüssel – Google Gemini, alte „AIza…“ oder neuere Formate – gilt als Gemini.) */
 (function () {
   const GROQ_MODELS = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant'];
   const GEMINI_MODELS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'];
   const good = {};
-  const kind = key => /^AIza/.test(key) ? 'gemini' : 'groq';
+  const kind = key => /^gsk_/i.test(String(key).trim()) ? 'groq' : 'gemini';   // Groq-Schlüssel beginnen mit gsk_, alles andere = Gemini
 
   async function groq(key, model, system, user, timeout) {
     const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -23,8 +23,8 @@
     return ((j.choices || [])[0] || {}).message?.content || '';
   }
   async function gemini(key, model, system, user, timeout) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(timeout),
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(key).trim() }, signal: AbortSignal.timeout(timeout),
       body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: system + '\n\n' + user }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } }),
     });
     if (!r.ok) { let m = 'Fehler ' + r.status; try { m = (await r.json()).error.message || m; } catch (_) {} const e = new Error(m); e.model = r.status === 404; throw e; }
@@ -102,8 +102,8 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street
   async function geminiVision(key, model, prompt, frames, timeout) {
     const parts = [{ text: prompt }];
     frames.forEach((f, i) => { parts.push({ text: `Bild ${i + 1}` }); parts.push({ inline_data: { mime_type: 'image/jpeg', data: f.split(',')[1] } }); });
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(timeout),
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(key).trim() }, signal: AbortSignal.timeout(timeout),
       body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 32000 } }),
     });
     if (!r.ok) { let m = 'Fehler ' + r.status; try { m = (await r.json()).error.message || m; } catch (_) {} const e = new Error(r.status === 429 ? 'KI-Kontingent kurz erschöpft – gleich nochmal' : m); e.model = r.status === 404 || (r.status === 400 && /model/i.test(m)); throw e; }
