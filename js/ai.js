@@ -2,9 +2,9 @@
    Zerlegt diktierten Text in Adressen und gleicht Straßennamen mit dem eigenen Gebiet ab.
    (Jeder andere Schlüssel – Google Gemini, alte „AIza…“ oder neuere Formate – gilt als Gemini.) */
 (function () {
-  const GROQ_MODELS = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant'];
+  const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
   const GEMINI_MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
-  const GROQ_VISION = ['qwen/qwen3.8-27b', 'qwen/qwen3.6-27b'];
+  const GROQ_VISION = ['qwen/qwen3.8-27b'];
   const good = {};
   const spent = {};                                  // Modell → Tageskontingent aufgebraucht (bis Mitternacht oder Neustart)
   const today = () => new Date().toDateString();
@@ -242,7 +242,7 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street
     const seen = new Set(), names = [];
     if (!groq) for (const s of streets || []) { if (seen.has(s.n)) continue; seen.add(s.n); names.push(s.n); if (names.length >= 500) break; }
     const prompt = VIDEO_RULES + (names.length ? `\nWichtig: Schreibe jede Straße so ab, wie sie im Bild steht. Diese Liste bekannter Straßen dient nur als Hilfe bei schlecht lesbaren Buchstaben. Steht im Bild eine andere Straße, bleibt es bei der aus dem Bild: ${names.join('; ')}` : '');
-    const size = groq ? 5 : 32, overlap = groq ? 1 : 2;          // Groq: höchstens 5 Bilder je Anfrage
+    const size = groq ? 3 : 32, overlap = groq ? 0 : 2;          // Groq: höchstens 3 Bilder je Anfrage; die Bilder selbst überlappen schon
     const chunks = [];
     for (let i = 0; i < frames.length; i += size - overlap) { chunks.push(frames.slice(i, i + size)); if (i + size >= frames.length) break; }
     const res = new Array(chunks.length); let done = 0, next = 0;
