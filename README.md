@@ -236,4 +236,6 @@ Lokal starten: `python3 -m http.server 8931` und http://127.0.0.1:8931 öffnen. 
 
 ### Version 31
 - Blasen auf der Karte: groß steht jetzt die Paketzahl, im kleinen Schild oben links die Stopp-Nummer.
-- Neuer Knopf neben dem Standort: Die Karte dreht sich mit dir, vorwärts ist immer oben. Beim Fahren zählt die Fahrtrichtung, zu Fuß der Kompass. Nochmal antippen (oder Kompass antippen) = wieder nach Norden.
+- Neuer Knopf unter dem Standort: Die Karte dreht sich mit dir, vorwärts ist immer oben. Beim Fahren zählt die Fahrtrichtung, zu Fuß der Kompass. Nochmal antippen (oder Kompass antippen) = wieder nach Norden.
+- Rechte Knopfspalte neu geordnet: 3D, Plus und Minus weiter oben, Standort kleiner, darunter der Dreh-Knopf.
+- Paketstellen: statt der breiten Meldung ein kleiner Knopf links unter der Stopp-Liste. Ein Ausrufezeichen zeigt, dass eine höchstens 500 m entfernt ist; Antippen öffnet die Liste, dort lassen sich die Paketstellen auch aus- und einschalten.

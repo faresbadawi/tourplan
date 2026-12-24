@@ -432,16 +432,12 @@ input, textarea { border-radius: 16px; }
 .map-fab.locate { top: 68px; right: 12px; }
 .map-wrap:not(.full) .map-fab.locate { display: none; }
 @media (min-width: 960px) { .map-wrap:not(.full) .map-fab.locate { display: grid; } }
-.poi-chip { position: absolute; z-index: 460; left: 12px; bottom: 12px; max-width: calc(100% - 80px); display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 9px 14px 9px 11px; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.18); text-align: left; }
-.poi-chip svg { color: var(--poi); width: 18px; height: 18px; }
-.poi-chip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .map-wrap.full { position: fixed; inset: 0; z-index: 850; height: auto; border-radius: 0; border: 0; }
 .map-wrap.full .map-fab.close, .map-wrap.full .map-fab.full { top: calc(12px + env(safe-area-inset-top)); }
 .map-wrap.full .map-fab.locate { top: calc(68px + env(safe-area-inset-top)); }
 body.map-full { overflow: hidden; }
-body.map-full.has-dock .map-wrap.full .poi-chip { bottom: calc(92px + env(safe-area-inset-bottom)); }
 body.map-full.has-dock .map-wrap.full .leaflet-bottom { bottom: calc(84px + env(safe-area-inset-bottom)); }
-@media (min-width: 960px) { body.map-full .map-wrap.full .poi-chip { bottom: 12px !important; } body.map-full .map-wrap.full .leaflet-bottom { bottom: 0 !important; } }
+@media (min-width: 960px) { body.map-full .map-wrap.full .leaflet-bottom { bottom: 0 !important; } }
 .map-wrap:not(.full) .leaflet-control-zoom { display: none; }
 @media (min-width: 960px) { .map-wrap:not(.full) .leaflet-control-zoom { display: block; } }
 
@@ -732,7 +728,6 @@ body.map-full .dock, body.map-full .topbar { visibility: hidden; }
 .map-bar .mb-info span { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .map-bar .dock-btn { height: 52px; min-width: 52px; border-radius: 20px; }
 .map-bar .dock-btn.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
-body.map-full .map-wrap.full .poi-chip { bottom: calc(86px + env(safe-area-inset-bottom)) !important; }
 body.map-full .map-wrap.full .leaflet-bottom { bottom: calc(78px + env(safe-area-inset-bottom)) !important; }
 @media (max-width: 440px) { .map-bar .dock-btn.primary span { display: none; } }
 .map.no-filter .leaflet-tile-pane { filter: none !important; }
@@ -1244,7 +1239,6 @@ button.vbtn { background: var(--surface-2); color: var(--text); }
 @media (max-width: 440px) { .map-bar .dock-btn.primary span { display: inline; } }
 .map-fab.depot { right: 12px; top: calc(180px + env(safe-area-inset-top)); }
 .map-wrap:not(.full) .map-fab.depot { display: none; }
-body.map-full .map-wrap.full .poi-chip { bottom: calc(190px + env(safe-area-inset-bottom)) !important; }
 body.map-full .map-wrap.full .leaflet-bottom { bottom: calc(182px + env(safe-area-inset-bottom)) !important; }
 
 /* Kompakter Fortschritt oben links statt zusätzlicher Zahlen unten */
@@ -1657,9 +1651,32 @@ button, a, input, textarea, select, label { touch-action: manipulation; }
 .map-fab.headup svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; }
 .map-fab.headup.on { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; border-color: transparent; }
 .map-fab.headup.on svg { fill: currentColor; }
-.map-wrap.full .map-fab.headup { display: grid; bottom: calc(200px + env(safe-area-inset-bottom)); right: 74px; width: 56px; height: 56px; }
+.map-wrap.full .map-fab.headup { display: grid; }
+/* Rechte Spalte von unten: Drehen, Standort, darüber 3D / + / − */
+.map-wrap.full .map-fab.headup, .map-wrap.full .map-fab.locate { right: 12px; width: 46px; height: 46px; }
+.map-wrap.full .map-fab.headup { bottom: calc(216px + env(safe-area-inset-bottom)); }
+.map-wrap.full .map-fab.locate { bottom: calc(270px + env(safe-area-inset-bottom)); }
+.map-wrap.full .map-fab.locate svg { width: 23px; height: 23px; }
+.map-wrap.full .map-ctl { right: 17px; bottom: calc(328px + env(safe-area-inset-bottom)); }
 @media (min-width: 960px) {
-  .map-wrap:not(.full) .map-fab.headup { display: grid; bottom: 12px; right: 66px; }
+  .map-wrap:not(.full) .map-fab.headup { display: grid; bottom: 12px; right: 12px; }
+  .map-wrap:not(.full) .map-fab.locate { bottom: 66px; }
+  .map-wrap:not(.full) .map-ctl { bottom: 124px; }
   .map-wrap.full .map-fab.headup { bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .map-wrap.full .map-fab.locate { bottom: calc(70px + env(safe-area-inset-bottom)); }
+  .map-wrap.full .map-ctl { bottom: calc(128px + env(safe-area-inset-bottom)); }
 }
-@media (max-width: 959px) { .map-wrap.full .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib { margin-right: 136px; } }   /* Kartennachweis nicht unter den Knöpfen */
+@media (max-width: 959px) { .map-wrap.full .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib { margin-right: 66px; } }   /* Kartennachweis nicht unter den Knöpfen */
+
+/* Paketstellen: kleiner Knopf links unter der Stopp-Liste, Ausrufezeichen = eine ist in der Nähe */
+.map-fab.fpoi { left: 12px; top: 12px; color: var(--poi); }
+.map-wrap.full .map-fab.fpoi { top: calc(132px + env(safe-area-inset-top)); }
+.map-fab.fpoi svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.map-fab.fpoi[hidden] { display: none; }
+@media (max-width: 959px) { .map-wrap:not(.full) .map-fab.fpoi { display: none; } }
+.map-fab.fpoi.off { color: var(--muted); }
+.map-fab.fpoi.off svg { opacity: .6; }
+.map-fab.fpoi.off::before { content: ""; position: absolute; left: 50%; top: 50%; width: 30px; height: 2.5px; border-radius: 2px; background: currentColor; transform: translate(-50%, -50%) rotate(-45deg); }
+.map-fab.fpoi.near::after { content: "!"; position: absolute; top: -4px; right: -4px; width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; border: 2px solid #fff; background: #E5322D; color: #fff; display: grid; place-items: center; font: 800 12px/1 var(--sans); }
+.poi-switch { margin: 0 0 14px; }
+.poi small.poi-near { color: var(--accent); font-weight: 700; }

@@ -769,24 +769,28 @@
     /** Bei neuer Position nur die Linie nachziehen (höchstens alle 3 s) */
     progress() {
       if (!this.map || !route || Date.now() - (this._progT || 0) < 3000) return;
-      this._progT = Date.now();
+      this._progT = Date.now(); this.poiBtn();
       this.glRoute(this.map.gl, route.geometry, getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
     },
     onBase() { if (this.map && settings.depot) this.render(); },
     renderPois() {
       if (!this.poiLayer) return;
       this.poiLayer.clearLayers();
-      const chip = $('#poi-chip');
+      this.poiBtn();
       const list = settings.pois && route ? Pois.list : [];
-      if (!list.length) { chip.hidden = true; return; }
       list.forEach(p => {
         const st = Pois.state(p);
         new GLMarker(p, { z: -200, html: `<div class="poi-pin ${p.kind} ${st.open === false ? 'closed' : ''}">${p.kind === 'locker' ? 'P' : MAIL_ICON}</div>` })
           .bindTooltip(esc(p.name)).on('click', () => openPoiSheet(p.id)).addTo(this.poiLayer);
       });
-      const open = list.filter(p => Pois.state(p).open !== false).length;
-      chip.innerHTML = `${MAIL_ICON}<span><b>${list.length}</b> Paketstelle${list.length > 1 ? 'n' : ''} an der Route${open < list.length ? ` · ${open} offen` : ''}</span>`;
-      chip.hidden = false;
+    },
+    /** Knopf links: kleines Ausrufezeichen, sobald eine Paketstelle in der Nähe ist; grau = ausgeschaltet */
+    poiBtn() {
+      const b = $('#poi-btn'), near = settings.pois && route ? Pois.near() : [];
+      b.hidden = !route;
+      b.classList.toggle('off', !settings.pois);
+      b.classList.toggle('near', near.length > 0);
+      b.setAttribute('aria-label', !settings.pois ? 'Paketstellen (ausgeschaltet)' : near.length ? `Paketstellen: ${near.length} in der Nähe` : 'Paketstellen an der Route');
     },
     // Mitzoomen zum nächsten Stopp – für Vollbild und kleine Karte getrennt ein-/ausschaltbar
     zoomOn() { return this.full || wide() ? settings.zoomFull !== false : !!settings.zoomSmall; },
@@ -1144,7 +1148,14 @@
 
   /* ---------- Packstationen & Postfilialen ---------- */
   const Pois = {
-    list: [], key: '', loading: false,
+    list: [], key: '', loading: false, failed: false,
+    /** Entfernung zu dir (Standort höchstens 1 Minute alt), sonst zum nächsten Stopp */
+    dist(p) {
+      const cur = currentIndex(), me = Me.pos && Date.now() - (Me.pos.t || 0) < 60000 ? Me.pos : null;
+      const q = me || (route && cur !== -1 ? stopById(route.order[cur]) : null);
+      return q ? { m: Geo.haversine(q.lat, q.lon, p.lat, p.lon), me: !!me } : null;
+    },
+    near() { return this.list.filter(p => { const d = this.dist(p); return d && d.m <= 500; }); },
     passTime(p) {                    // ungefähr wann man dort vorbeikommt
       if (!route) return new Date();
       const cur = currentIndex(), n = route.order.length;
@@ -1153,18 +1164,20 @@
       return new Date(Date.now() + Math.max(0, p.at - doneShare) * total * 1000);
     },
     state(p) { return Geo.openState(p.hours, this.passTime(p)); },
-    async refresh() {
+    refresh() { return this.job = this.loading ? this.job : this.load(); },      // läuft schon eine Suche → auf diese warten
+    async load() {
       if (!settings.pois || !route) { this.list = []; this.key = ''; Map_.renderPois(); return; }
       const key = route.order.join() + '|' + route.geometry.length;
       if (key === this.key || this.loading) return;
-      this.loading = true;
+      this.loading = true; this.failed = false;
       try {
         const found = await Geo.postPoints(route.geometry);
         const used = new Set(stops.map(s => s.poi).filter(Boolean));
         this.list = found.filter(p => !used.has(p.id));
         this.key = key;
-      } catch (_) { this.list = []; }
+      } catch (_) { this.list = []; this.failed = true; }
       this.loading = false;
+      if (!settings.pois) { this.list = []; this.key = ''; }          // während des Ladens ausgeschaltet
       Map_.renderPois();
     },
   };
@@ -2774,15 +2787,31 @@
     return { cls: 'unknown', text: 'Öffnungszeiten nicht hinterlegt' };
   }
   function openPoiSheet(focusId) {
-    const list = Pois.list.slice().sort((a, b) => (a.id === focusId ? -1 : b.id === focusId ? 1 : 0));
-    openSheet('Paketstellen an der Route', `<p class="sheet-note">Packstationen und Postfilialen bis etwa 700 m neben deiner Strecke, in Fahrtrichtung sortiert. Daten aus OpenStreetMap.</p>
+    const near = new Set(Pois.near().map(p => p.id)), dm = p => { const d = Pois.dist(p); return d ? d.m : Infinity; };
+    // angetippte zuerst, dann die in der Nähe (nächste zuerst), dann in Fahrtrichtung
+    const rank = p => p.id === focusId ? 0 : near.has(p.id) ? 1 : 2;
+    const list = settings.pois ? Pois.list.slice().sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 ? dm(a) - dm(b) : 0)) : [];
+    const nearTag = p => { if (!near.has(p.id)) return ''; const d = Pois.dist(p); return `<small class="poi-near">In der Nähe · ${Math.max(10, Math.round(d.m / 10) * 10)} m ${d.me ? 'von dir' : 'vom nächsten Stopp'}</small>`; };
+    const empty = !settings.pois ? 'Ausgeschaltet – keine Hinweise und keine Punkte auf der Karte.' : Pois.loading ? 'Paketstellen werden gesucht …' : Pois.failed ? 'Paketstellen ließen sich gerade nicht laden. Bitte später nochmal versuchen.' : 'Keine Paketstelle an deiner Route gefunden.';
+    openSheet('Paketstellen an der Route', `<label class="switch poi-switch"><input type="checkbox" id="poi-on" ${settings.pois ? 'checked' : ''}><span class="track"><span class="thumb"></span></span><span>Auf der Karte zeigen und Hinweis geben</span></label>
+      ${list.length ? '' : `<p class="sheet-note">${empty}</p>`}
+      <p class="sheet-note" ${list.length ? '' : 'hidden'}>Packstationen und Postfilialen bis etwa 700 m neben deiner Strecke, die nächsten zuerst. Daten aus OpenStreetMap.</p>
       <div class="poi-list">${list.map(p => { const st = poiStatus(p); return `<div class="poi ${st.cls}">
         <span class="poi-pin ${p.kind}">${p.kind === 'locker' ? 'P' : MAIL_ICON}</span>
-        <div class="txt"><b>${esc(p.name)}</b><small>${esc(p.addr || 'ohne Adresse')} · ${p.off < 50 ? 'direkt an der Route' : p.off + ' m abseits'}</small><small class="st">${st.text}</small></div>
+        <div class="txt"><b>${esc(p.name)}</b>${nearTag(p)}<small>${esc(p.addr || 'ohne Adresse')} · ${p.off < 50 ? 'direkt an der Route' : p.off + ' m abseits'}</small><small class="st">${st.text}</small></div>
         <div class="poi-acts"><button class="btn ghost" data-poi="${p.id}" data-act="show">Karte</button><button class="btn primary" data-poi="${p.id}" data-act="add">+ Stopp</button></div>
       </div>`; }).join('')}</div>`);
   }
-  $('#poi-chip').onclick = () => openPoiSheet();
+  $('#poi-btn').onclick = () => { if (settings.pois && !Pois.list.length) refreshPoiSheet(); else openPoiSheet(); };
+  function refreshPoiSheet() {
+    const p = Pois.refresh();
+    openPoiSheet();
+    p.then(() => { if (!$('#sheet').hidden && $('#poi-on')) openPoiSheet(); });
+  }
+  $('#sheet').addEventListener('change', e => {
+    if (e.target.id !== 'poi-on') return;
+    settings.pois = e.target.checked; persist(); Map_.renderPois(); refreshPoiSheet();
+  });
 
 
   /* ---------- Tour beenden & Verlauf ---------- */
