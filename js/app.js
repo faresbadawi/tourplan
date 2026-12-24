@@ -2008,7 +2008,7 @@
   $('#quick').addEventListener('click', e => { if (e.target.id === 'quick') closeQuick(); });
 
   /* ---------- Adressen aus einem Video vom Zustellgerät ----------
-     Kamera in der App (scancam.js, mit Anleitung) oder fertige Videos → Bilder → in Teilen zu je ~20 Bildern an die KI → Adressen mit Paketzahl.
+     Kamera in der App (scancam.js) oder fertige Videos → Bilder → in Teilen zu je ~20 Bildern an die KI → Adressen mit Paketzahl.
      Jeder Teil wird einzeln gelesen (bei der Kamera schon während des Filmens). Geht einer schief, wird nur er wiederholt; Fehlendes lässt sich nachfilmen. */
   /** Zwei Schlüssel: oben für diktierte Sätze (z. B. Groq), unten Gemini für Videos – fehlt einer, gilt der andere */
   const textKey = () => settings.aiKey || settings.geminiKey || '';
@@ -2098,24 +2098,17 @@
       this.refresh();
     },
     retry() { this.parts.forEach(p => { if (p.st === 'err') p.st = 'wait'; }); this.pump(); },
-    /* ----- Kamera ----- */
+    /* ----- Kamera (Rahmen, roter Knopf, Zeitgrenze) ----- */
     async camStart() {
       if (this.needKey()) return;
-      this.buf = []; this.fresh = 0; this.said = ''; this.saidT = 0;
-      $('#cam').hidden = false; $('#cam-tip').textContent = 'Kamera startet …'; $('#cam').dataset.tip = 'aim'; $('#cam-info').textContent = '';
-      this.camVoice();
+      this.buf = []; this.fresh = 0; this.base = this.parts.length;
+      const box = $('#cam'); box.hidden = false; box.classList.remove('rec', 'fast'); this.camClock(0); $('#cam-tip').textContent = 'Ganze Liste in den Rahmen halten';
       const cam = this.cam = new ScanCam({ video: $('#cam-video'), frame: $('#cam-frame'), width: /^gsk_/i.test(videoKey().trim()) ? 720 : 900,
         onFrame: f => {
-          this.buf.push(f); this.fresh++; const b = $('#cam-frame'); b.classList.remove('snap'); void b.offsetWidth; b.classList.add('snap');
-          if (this.buf.length >= this.PART) { this.addPart(this.buf); this.buf = this.buf.slice(-this.OVER); this.fresh = 0; }      // Teil voll → gleich lesen, weiterfilmen
-          this.camInfo();
+          this.buf.push(f); this.fresh++;
+          if (this.buf.length >= this.PART) { this.addPart(this.buf); this.buf = this.buf.slice(-this.OVER); this.fresh = 0; }      // Teil voll → im Hintergrund schon lesen
         },
-        onTip: x => {
-          if ($('#cam').dataset.tip !== x.key) $('#cam').dataset.tip = x.key;
-          if ($('#cam-tip').textContent !== x.text) $('#cam-tip').textContent = x.text;
-          $('#cam-needle').style.left = (x.speed * 100).toFixed(0) + '%';
-          this.say(x);
-        } });
+        onFast: on => { if (box.classList.contains('fast') !== on) { box.classList.toggle('fast', on); $('#cam-tip').textContent = on ? 'Langsamer' : 'Langsam nach unten scrollen'; } } });
       try { await cam.start(); if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { if (this.cam === cam) this.camLock = l; else l.release(); }).catch(() => {}); }
       catch (e) {
         if (this.cam !== cam) return;
@@ -2123,32 +2116,38 @@
         toast(/NotAllowed|Permission/i.test(e.name + e.message) ? 'Kamera nicht erlaubt – in den Browser-Einstellungen freigeben oder „Video aus der Galerie“ nehmen' : 'Kamera lässt sich nicht starten – bitte „Video aus der Galerie“ nehmen', 5000);
       }
     },
-    camInfo() {
-      const m = this.merged(), n = this.parts.length * (this.PART - this.OVER) + this.buf.length;
-      $('#cam-info').textContent = m.rows.length ? `${m.rows.length}${m.total ? ' von ' + m.total : ''} Paketen gelesen` : `${n} Bild${n === 1 ? '' : 'er'}`;
+    LIMIT: 180,                       // Sekunden je Video
+    camClock(sec) {
+      const mmss = x => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`;
+      $('#cam-time').textContent = `${mmss(sec)} / ${mmss(this.LIMIT)}`;
+      $('#cam-ring').style.strokeDashoffset = 100 - Math.min(100, sec / this.LIMIT * 100);
+      $('#cam').classList.toggle('late', sec > this.LIMIT - 20);
     },
-    /** Ansagen: man schaut beim Scrollen auf den Scanner, nicht auf das Handy */
-    camVoice() { const on = settings.camVoice !== false; $('#cam-voice').classList.toggle('on', on); $('#cam-voice').setAttribute('aria-pressed', String(on)); if (!on && window.speechSynthesis) speechSynthesis.cancel(); },
-    say({ key, text }) {
-      if (settings.camVoice === false || !window.speechSynthesis || key === 'good') return;
-      const now = Date.now(); if (key === this.said ? now - this.saidT < 7000 : now - this.saidT < 1800) return;
-      if (key === 'end' && this.said === 'end') return;                  // nur einmal je Halt
-      this.said = key; this.saidT = now;
-      const u = new SpeechSynthesisUtterance(text.replace(/ – /g, ', ')); u.lang = 'de-DE'; u.rate = 1.1; speechSynthesis.cancel(); speechSynthesis.speak(u);
+    /** Roter Knopf: Aufnahme starten, nochmal: beenden */
+    camRec() {
+      const cam = this.cam; if (!cam || !cam.on) return;
+      if (cam.rec) return this.camDone();
+      cam.begin(); const t0 = Date.now();
+      $('#cam').classList.add('rec'); $('#cam-tip').textContent = 'Langsam nach unten scrollen'; $('#cam-rec').setAttribute('aria-label', 'Aufnahme beenden');
+      this.camTimer = setInterval(() => {
+        const sec = (Date.now() - t0) / 1000; this.camClock(sec);
+        if (sec >= this.LIMIT) { this.camDone(); toast(`Video ist voll (${this.LIMIT / 60} Minuten) – fehlt noch etwas, einfach den Rest filmen`, 4500); }
+      }, 250);
     },
+    camCancel() { this.buf = []; this.fresh = 0; const p = this.parts.slice(0, this.base); this.camStop(); this.parts = p; if (p.length) this.refresh(); else this.show('start'); },
     camStop() {
       if (this.cam) this.cam.stop(); this.cam = null;
       if (this.camLock) this.camLock.release().catch(() => {}); this.camLock = null;
-      if (window.speechSynthesis) speechSynthesis.cancel();
+      clearInterval(this.camTimer); $('#cam-rec').setAttribute('aria-label', 'Aufnahme starten');
       $('#cam').hidden = true;
       if (this.buf && this.fresh) this.addPart(this.buf);
       this.buf = []; this.fresh = 0;
     },
-    camDone() { this.camStop(); if (this.parts.length) this.refresh(); else { this.show('start'); toast('Noch kein scharfes Bild – Liste im Rahmen kurz ruhig halten', 3500); } },
+    camDone() { this.camStop(); if (this.parts.length) this.refresh(); else { this.show('start'); toast('Video war zu kurz – bitte nochmal', 3000); } },
     /* ----- Ergebnis ----- */
     merged() { const ok = this.parts.filter(p => p.st === 'ok'); return { rows: ok.reduce((a, p) => AI.join(a, p.res.rows), []), total: ok.reduce((a, p) => Math.max(a, p.res.total || 0), 0) || null }; },
     refresh() {
-      if (this.cam) { this.camInfo(); return; }
+      if (this.cam) return;
       if (this.cutting || !this.parts.length) return;
       const P = this.parts, done = P.filter(p => p.st === 'ok' || p.st === 'err').length;
       if (done < P.length && !P.some(p => p.st === 'ok')) {
@@ -2185,6 +2184,7 @@
           : ok === false ? `<p class="vs-warn">${ICON.warn}<span>${pk < res.total ? `Es fehlen <b>${res.total - pk}</b> Pakete. Nur den fehlenden Teil nachfilmen, die App fügt ihn ein.` : `Scanner zeigt <b>${res.total}</b> Pakete, gefunden ${pk} – bitte kurz prüfen.`}</span></p>`
           : open.length || bad.length || res.total ? '' : `<p class="vs-note"><span>Gesamtzahl war nicht zu sehen – bitte mit dem Scanner vergleichen</span></p>`}
         ${miss && !open.length ? `<p class="vs-note"><span>Nicht gesehen: Stopp <b>${miss}</b></span></p>` : ''}`;
+      $('#vid-more').hidden = ok === true || !!open.length;
       $('#vid-add').disabled = !lines.length;
       $('#vid-add').textContent = open.length || bad.length ? 'Schon übernehmen' : 'Übernehmen';
       this.show('result');
@@ -2198,12 +2198,11 @@
     },
   };
   document.querySelectorAll('.vid-open').forEach(b => b.onclick = () => Vid.open());
-  ['#vid-pick', '#vid-pick2'].forEach(id => $(id).onchange = e => { const f = [...(e.target.files || [])]; e.target.value = ''; Vid.go(f); });
+  $('#vid-pick').onchange = e => { const f = [...(e.target.files || [])]; e.target.value = ''; Vid.go(f); };
   ['#vid-rec', '#vid-more'].forEach(id => $(id).onclick = () => Vid.camStart());
-  $('#cam-done').onclick = () => Vid.camDone();
-  $('#cam-x').onclick = () => { Vid.buf = []; Vid.fresh = 0; Vid.camDone(); };
-  $('#cam-voice').onclick = () => { settings.camVoice = settings.camVoice === false; persist(); Vid.camVoice(); };
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && Vid.cam) Vid.camDone(); });     // App gewechselt: Kamera aus, Bilder behalten
+  $('#cam-rec').onclick = () => Vid.camRec();
+  $('#cam-x').onclick = () => Vid.camCancel();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && Vid.cam) { if (Vid.cam.rec) Vid.camDone(); else Vid.camCancel(); } });     // App gewechselt: Kamera aus, Bilder behalten
   $('#vid-sum').addEventListener('click', e => { if (e.target.closest('[data-vid-retry]')) Vid.retry(); });
   $('#vid-close').onclick = () => Vid.close();
   $('#vid').addEventListener('click', e => { if (e.target.id === 'vid' && !Vid.parts.length && !Vid.cutting) Vid.close(); });

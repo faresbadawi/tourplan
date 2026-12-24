@@ -1,6 +1,6 @@
-/* Kamera zum Abfilmen der Paketliste: nimmt selbst scharfe Einzelbilder auf und sagt dabei, wie schnell gescrollt werden soll.
-   Es wird kein Video gespeichert. Alle ~120 ms wird ein kleines Graubild verglichen: Wie weit ist die Liste gewandert? Ist das Bild scharf?
-   Ein Bild wird behalten, sobald die Liste etwa ein Viertel des Rahmens weiter ist – so überlappen alle Bilder sicher. */
+/* Kamera zum Abfilmen der Paketliste: Vorschau → begin() → Aufnahme → stop().
+   Statt einer Videodatei entstehen gleich scharfe Einzelbilder. Alle ~120 ms wird ein kleines Graubild verglichen: Wie weit ist die Liste gewandert? Ist das Bild scharf?
+   Ein Bild wird behalten, sobald die Liste etwa ein Viertel des Rahmens weiter ist – so überlappen alle Bilder. */
 (function () {
   const W = 96, H = 144;                         // kleines Graubild des Rahmens
   const FAST = .6, SLOW = .05;                   // Tempo in Rahmenhöhen pro Sekunde
@@ -29,8 +29,8 @@
   const sharpness = g => { let s = 0, s2 = 0, n = 0; for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x, l = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - W] - g[i + W]; s += l; s2 += l * l; n++; } return s2 / n - (s / n) ** 2; };
 
   class ScanCam {
-    /** video: <video>, frame: Rahmen-Element darüber, width: Bildbreite; onFrame(jpeg), onTip({key, text, speed}) */
-    constructor({ video, frame, width = 900, onFrame, onTip }) { Object.assign(this, { video, frame, width, onFrame, onTip }); this.on = false; }
+    /** video: <video>, frame: Rahmen-Element darüber, width: Bildbreite; onFrame(jpeg), onFast(ja/nein) */
+    constructor({ video, frame, width = 900, onFrame, onFast }) { Object.assign(this, { video, frame, width, onFrame, onFast }); this.on = false; }
     async start() {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Kamera wird hier nicht unterstützt');
       const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
@@ -44,7 +44,8 @@
       this.big = document.createElement('canvas');
       this.reset(); this.on = true; this.loop();
     }
-    reset() { this.prev = null; this.pos = 0; this.saved = null; this.top = 0; this.v = 0; this.stillT = this.t0 = performance.now(); this.lastSaveT = 0; this.lost = 0; this.gapT = 0; this.moved = false; this.phase = 'aim'; this.count = 0; }
+    reset() { this.prev = null; this.pos = 0; this.saved = null; this.top = 0; this.v = 0; this.stillT = this.t0 = performance.now(); this.lost = 0; this.force = false; this.fastT = -1e9; this.count = 0; }
+    begin() { this.reset(); this.rec = true; }
     stop() { this.dead = true; this.on = false; clearTimeout(this.timer); if (this.stream) this.stream.getTracks().forEach(t => t.stop()); this.stream = null; this.video.srcObject = null; }
     /** Rahmen auf dem Bildschirm → Ausschnitt im Kamerabild (Video füllt die Fläche, object-fit: cover) */
     crop() {
@@ -56,16 +57,14 @@
     loop() {
       if (!this.on) return;
       const t = performance.now();
-      if (this.video.videoWidth && this.video.readyState >= 2) { try { this.look(t); } catch (e) { console.warn('Kamera-Bild:', e); } }
+      if (this.rec && this.video.videoWidth && this.video.readyState >= 2) { try { this.look(t); } catch (e) { console.warn('Kamera-Bild:', e); } }
       this.timer = setTimeout(() => this.loop(), Math.max(30, 120 - (performance.now() - t)));
     }
     look(t) {
       const c = this.crop();
       this.sx.drawImage(this.video, c.x, c.y, c.w, c.h, 0, 0, W, H);
       const d = this.sx.getImageData(0, 0, W, H).data, g = new Float32Array(W * H);
-      let light = 0;
-      for (let i = 0; i < g.length; i++) { g[i] = d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11; light += g[i]; }
-      light /= g.length;
+      for (let i = 0; i < g.length; i++) { g[i] = d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11; }
       const sh = sharpness(g); this.top = Math.max(sh, this.top * .995);
       const sharp = sh > 25 && sh > this.top * .5;
       const dt = this.prev ? Math.max(.03, (t - this.prevT) / 1000) : .12;
@@ -77,15 +76,12 @@
       else { this.lost++; this.v = this.v * .5 + 1.2 * .5; }
       if (this.v > SLOW) this.stillT = t;
       const way = this.saved == null ? 0 : Math.abs(this.pos - this.saved);
-      // Liste war zwischendurch nicht zu verfolgen oder zu weit gesprungen → Lücke möglich
-      if (this.phase !== 'aim' && (this.lost >= 2 || unsure || way > MAXSTEP * 1.4)) { this.gapT = t; this.force = true; }
-      if (this.phase === 'aim') {
-        if (sharp && t - this.stillT > 700) { this.phase = 'go'; this.save(c); }
-        else if (t - this.t0 > 6000 && sh > 12 && t - this.stillT > 700) { this.phase = 'go'; this.save(c); }      // schwieriges Licht: trotzdem anfangen
-      } else if (!this.lost && ((way >= STEP && sharp) || way >= MAXSTEP || (this.force && sharp))) this.save(c);
+      if (this.lost >= 2 || unsure || way > MAXSTEP * 1.4) this.force = true;            // Weg unklar → sofort ein neues Bild
+      if (this.saved == null) { if (sharp || t - this.t0 > 700) this.save(c); }
+      else if (!this.lost && ((way >= STEP && sharp) || way >= MAXSTEP || (this.force && sharp))) this.save(c);
       else if (way > .04 && sharp && t - this.stillT > 500) this.save(c);                  // stehen geblieben: letzte Zeilen mitnehmen
-      if (this.phase === 'go' && this.count > 1) this.moved = true;
-      this.tip(t, sharp, light);
+      if (this.v > FAST) this.fastT = t;
+      this.onFast(t - this.fastT < 900);
     }
     save(c) {
       const w = Math.round(Math.min(this.width, c.w)), h = Math.round(c.h * w / c.w);
@@ -93,21 +89,6 @@
       this.big.getContext('2d').drawImage(this.video, c.x, c.y, c.w, c.h, 0, 0, w, h);
       this.saved = this.pos; this.force = false; this.count++;
       this.onFrame(this.big.toDataURL('image/jpeg', .8));
-    }
-    tip(t, sharp, light) {
-      const still = t - this.stillT;
-      let key, text;
-      if (light < 28) [key, text] = ['dark', 'Zu dunkel – Bildschirm am Scanner heller stellen'];
-      else if (this.phase === 'aim') [key, text] = ['aim', 'Liste ganz oben anfangen und ruhig in den Rahmen halten'];
-      else if (this.v > FAST) [key, text] = ['fast', 'Zu schnell – bitte langsamer'];
-      else if (t - this.gapT < 3500 && this.gapT) [key, text] = ['back', 'Da fehlt etwas – ein Stück zurückscrollen'];
-      else if (!sharp) [key, text] = ['blur', 'Unscharf – Handy ruhig halten'];
-      else if (!this.moved && still > 300) [key, text] = ['go', 'Gut! Jetzt langsam nach unten scrollen'];
-      else if (still > 3000) [key, text] = ['end', 'Weiter scrollen – oder „Fertig“, wenn du unten bist'];
-      else [key, text] = ['good', 'Genau so weiter'];
-      // Meldung kurz stehen lassen, damit sie nicht flackert (zu schnell geht immer vor)
-      if (key !== this.tipKey && (key === 'fast' || t - (this.tipT || 0) > 900)) { this.tipKey = key; this.tipText = text; this.tipT = t; }
-      this.onTip({ key: this.tipKey || key, text: this.tipText || text, speed: Math.min(1, this.v / (FAST * 1.5)) });
     }
   }
   ScanCam._shift = shift;
