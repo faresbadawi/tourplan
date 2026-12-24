@@ -2008,19 +2008,22 @@
   $('#quick').addEventListener('click', e => { if (e.target.id === 'quick') closeQuick(); });
 
   /* ---------- Adressen aus einem Video vom Zustellgerät ----------
-     Video → Bilder (im Browser, alle ~0,5 s das schärfste, gleiche weglassen) → KI liest die Paket-Zeilen → Adressen mit Paketzahl */
+     Kamera in der App (scancam.js, mit Anleitung) oder fertige Videos → Bilder → in Teilen zu je ~20 Bildern an die KI → Adressen mit Paketzahl.
+     Jeder Teil wird einzeln gelesen (bei der Kamera schon während des Filmens). Geht einer schief, wird nur er wiederholt; Fehlendes lässt sich nachfilmen. */
   /** Zwei Schlüssel: oben für diktierte Sätze (z. B. Groq), unten Gemini für Videos – fehlt einer, gilt der andere */
   const textKey = () => settings.aiKey || settings.geminiKey || '';
   const videoKey = () => settings.geminiKey || settings.aiKey || '';
   const Vid = {
-    run: 0,
+    run: 0, parts: [], PART: 20, OVER: 2,
     open() {
       if (!$('#quick').hidden) closeQuick();
-      this.show('start');
+      if (this.parts.length) this.refresh(); else this.show('start');       // angefangene Aufnahme bleibt erhalten
       $('#vid-nokey').hidden = !!videoKey();
       $('#vid').hidden = false;
     },
-    close() { this.run++; $('#vid').hidden = true; },
+    close() { this.camStop(); if (this.cutting) { this.run++; this.cutting = false; } $('#vid').hidden = true; },
+    clear() { this.run++; this.parts = []; this.lines = []; this.groups = new Map(); this.cutting = false; $('#vid-lines').value = ''; },
+    needKey() { if (videoKey()) return false; $('#vid-nokey').hidden = false; toast('Bitte zuerst einen KI-Schlüssel eintragen', 3500); return true; },
     show(w) { ['start', 'work', 'result'].forEach(k => { $('#vid-' + k).hidden = k !== w; }); },
     state(t, f) { $('#vid-state').textContent = t; if (f != null) $('#vid-fill').style.width = Math.round(Math.max(0, Math.min(1, f)) * 100) + '%'; },
     /** Video-Datei → JPEG-Bilder (Daten-URLs) */
@@ -2061,29 +2064,101 @@
         return out;
       } finally { URL.revokeObjectURL(url); v.removeAttribute('src'); v.load(); }
     },
-    async go(file) {
-      if (!file) return;
-      if (!videoKey()) { $('#vid-nokey').hidden = false; return toast('Bitte zuerst einen KI-Schlüssel eintragen', 3500); }
-      const run = ++this.run;
-      this.show('work'); this.state('Video wird geöffnet …', 0); $('#vid-img').removeAttribute('src');
-      try {
-        const t0 = Date.now();
-        let frames = await this.frames(file, run);
-        if (!frames.length) throw new Error('Keine Bilder im Video gefunden');
-        if (frames.length > 90) frames = frames.filter((_, i) => i % Math.ceil(frames.length / 90) === 0);
-        this.state(`KI liest ${frames.length} Bilder …`, .4);
-        let tick = .4; const timer = setInterval(() => { if (this.run !== run) return clearInterval(timer); tick = Math.min(.93, tick + .01); $('#vid-fill').style.width = Math.round(tick * 100) + '%'; }, 600);
-        let res;
-        try { res = await AI.video(frames, videoKey(), Geo.streetNames(), (d, n, msg) => { if (this.run === run && (n > 1 || msg)) this.state(msg ? `${msg} Teil ${d} von ${n} fertig` : `KI liest die Adressen … Teil ${d} von ${n}`); }); }
-        finally { clearInterval(timer); }
-        if (this.run !== run) return;
-        this.result(res, frames.length, Math.round((Date.now() - t0) / 1000));
-      } catch (e) {
-        if (this.run !== run || e.message === 'abbruch') return;
-        this.show('start'); toast(e.message || 'Video konnte nicht gelesen werden', 4500);
+    /** Fertige Videos (auch mehrere) der Reihe nach */
+    async go(files) {
+      files = [...(files || [])]; if (!files.length || this.needKey()) return;
+      const run = this.run; let bad = '';
+      this.cutting = true; this.show('work'); $('#vid-img').removeAttribute('src');
+      for (let i = 0; i < files.length; i++) {
+        try {
+          this.state(files.length > 1 ? `Video ${i + 1} von ${files.length} wird geöffnet …` : 'Video wird geöffnet …', 0);
+          const fr = await this.frames(files[i], run);
+          if (this.run !== run) return;
+          if (!fr.length) throw new Error('Keine Bilder im Video gefunden');
+          this.split(fr);
+        } catch (e) { if (this.run !== run || e.message === 'abbruch') return; bad = e.message || 'Video konnte nicht gelesen werden'; }
+      }
+      this.cutting = false;
+      if (bad) toast(bad, 4500);
+      if (this.parts.length) this.refresh(); else this.show('start');
+    },
+    /** Bilder in Teile schneiden; Nachbarteile überlappen um 2 Bilder */
+    split(fr) { for (let i = 0; i < fr.length; i += this.PART - this.OVER) { this.addPart(fr.slice(i, i + this.PART)); if (i + this.PART >= fr.length) break; } },
+    addPart(frames) { if (frames.length) { this.parts.push({ frames, st: 'wait', msg: '' }); this.pump(); } },
+    /** Teile lesen: Gemini zwei gleichzeitig, Groq nacheinander */
+    pump() {
+      const key = videoKey(), max = /^gsk_/i.test(key.trim()) ? 1 : 2, run = this.run;
+      while (this.parts.filter(p => p.st === 'read').length < max) {
+        const p = this.parts.find(x => x.st === 'wait'); if (!p) break;
+        p.st = 'read'; p.msg = '';
+        AI.video(p.frames, key, Geo.streetNames(), (d, n, msg) => { if (this.run === run) { p.msg = msg || ''; this.refresh(); } })
+          .then(r => { p.st = 'ok'; p.res = r; p.n = p.frames.length; p.frames = null; }, e => { p.st = 'err'; p.msg = e.message || 'nicht gelesen'; })
+          .then(() => { if (this.run === run) { this.pump(); this.refresh(); } });
+      }
+      this.refresh();
+    },
+    retry() { this.parts.forEach(p => { if (p.st === 'err') p.st = 'wait'; }); this.pump(); },
+    /* ----- Kamera ----- */
+    async camStart() {
+      if (this.needKey()) return;
+      this.buf = []; this.fresh = 0; this.said = ''; this.saidT = 0;
+      $('#cam').hidden = false; $('#cam-tip').textContent = 'Kamera startet …'; $('#cam').dataset.tip = 'aim'; $('#cam-info').textContent = '';
+      this.camVoice();
+      const cam = this.cam = new ScanCam({ video: $('#cam-video'), frame: $('#cam-frame'), width: /^gsk_/i.test(videoKey().trim()) ? 720 : 900,
+        onFrame: f => {
+          this.buf.push(f); this.fresh++; const b = $('#cam-frame'); b.classList.remove('snap'); void b.offsetWidth; b.classList.add('snap');
+          if (this.buf.length >= this.PART) { this.addPart(this.buf); this.buf = this.buf.slice(-this.OVER); this.fresh = 0; }      // Teil voll → gleich lesen, weiterfilmen
+          this.camInfo();
+        },
+        onTip: x => {
+          if ($('#cam').dataset.tip !== x.key) $('#cam').dataset.tip = x.key;
+          if ($('#cam-tip').textContent !== x.text) $('#cam-tip').textContent = x.text;
+          $('#cam-needle').style.left = (x.speed * 100).toFixed(0) + '%';
+          this.say(x);
+        } });
+      try { await cam.start(); if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { if (this.cam === cam) this.camLock = l; else l.release(); }).catch(() => {}); }
+      catch (e) {
+        if (this.cam !== cam) return;
+        this.camStop();
+        toast(/NotAllowed|Permission/i.test(e.name + e.message) ? 'Kamera nicht erlaubt – in den Browser-Einstellungen freigeben oder „Video aus der Galerie“ nehmen' : 'Kamera lässt sich nicht starten – bitte „Video aus der Galerie“ nehmen', 5000);
       }
     },
-    result(res, nFrames, sec) {
+    camInfo() {
+      const m = this.merged(), n = this.parts.length * (this.PART - this.OVER) + this.buf.length;
+      $('#cam-info').textContent = m.rows.length ? `${m.rows.length}${m.total ? ' von ' + m.total : ''} Paketen gelesen` : `${n} Bild${n === 1 ? '' : 'er'}`;
+    },
+    /** Ansagen: man schaut beim Scrollen auf den Scanner, nicht auf das Handy */
+    camVoice() { const on = settings.camVoice !== false; $('#cam-voice').classList.toggle('on', on); $('#cam-voice').setAttribute('aria-pressed', String(on)); if (!on && window.speechSynthesis) speechSynthesis.cancel(); },
+    say({ key, text }) {
+      if (settings.camVoice === false || !window.speechSynthesis || key === 'good') return;
+      const now = Date.now(); if (key === this.said ? now - this.saidT < 7000 : now - this.saidT < 1800) return;
+      if (key === 'end' && this.said === 'end') return;                  // nur einmal je Halt
+      this.said = key; this.saidT = now;
+      const u = new SpeechSynthesisUtterance(text.replace(/ – /g, ', ')); u.lang = 'de-DE'; u.rate = 1.1; speechSynthesis.cancel(); speechSynthesis.speak(u);
+    },
+    camStop() {
+      if (this.cam) this.cam.stop(); this.cam = null;
+      if (this.camLock) this.camLock.release().catch(() => {}); this.camLock = null;
+      if (window.speechSynthesis) speechSynthesis.cancel();
+      $('#cam').hidden = true;
+      if (this.buf && this.fresh) this.addPart(this.buf);
+      this.buf = []; this.fresh = 0;
+    },
+    camDone() { this.camStop(); if (this.parts.length) this.refresh(); else { this.show('start'); toast('Noch kein scharfes Bild – Liste im Rahmen kurz ruhig halten', 3500); } },
+    /* ----- Ergebnis ----- */
+    merged() { const ok = this.parts.filter(p => p.st === 'ok'); return { rows: ok.reduce((a, p) => AI.join(a, p.res.rows), []), total: ok.reduce((a, p) => Math.max(a, p.res.total || 0), 0) || null }; },
+    refresh() {
+      if (this.cam) { this.camInfo(); return; }
+      if (this.cutting || !this.parts.length) return;
+      const P = this.parts, done = P.filter(p => p.st === 'ok' || p.st === 'err').length;
+      if (done < P.length && !P.some(p => p.st === 'ok')) {
+        this.show('work'); const w = P.find(p => p.msg && p.st === 'read');
+        if (!$('#vid-img').getAttribute('src') && P[0].frames) $('#vid-img').src = P[0].frames[0];
+        this.state(w ? w.msg : `KI liest die Adressen … Teil ${done} von ${P.length}`, .35 + .6 * done / P.length); return;
+      }
+      this.result(this.merged());
+    },
+    result(res) {
       const fix = t => String(t || '').replace(/\bStr\.?(?=\s|$)/g, 'Straße').replace(/([a-zäöü])str\.?(?=\s|$)/gi, '$1straße').replace(/\s+/g, ' ').trim();
       const groups = new Map();
       for (const r of res.rows) {
@@ -2091,32 +2166,48 @@
         const k = street.toLowerCase() + '|' + num;
         const g = groups.get(k) || { street, num, pk: 0 }; g.pk++; groups.set(k, g);
       }
-      const lines = [...groups.values()].map(g => `${g.street} ${g.num}${g.pk > 1 ? ' - ' + g.pk : ''}`);
-      const pk = res.rows.length;
-      this.lines = lines;
-      $('#vid-lines').value = lines.join('\n');
-      const ok = res.total ? res.total === pk : null;
-      $('#vid-sum').innerHTML = `<div class="vs-nums"><span><b>${pk}</b> Pakete</span><span><b>${lines.length}</b> Stopps</span></div>
+      groups.forEach(g => { g.line = `${g.street} ${g.num}${g.pk > 1 ? ' - ' + g.pk : ''}`; });
+      const lines = [...groups.values()].map(g => g.line), box = $('#vid-lines');
+      if (box.value === (this.lines || []).join('\n')) box.value = lines.join('\n');
+      else {                                       // du hast schon etwas verbessert → nur Neues ergänzen
+        const cur = box.value.split('\n');
+        groups.forEach((g, k) => { const old = this.groups && this.groups.get(k); if (old && old.line === g.line) return; const i = old ? cur.indexOf(old.line) : -1; if (i >= 0) cur[i] = g.line; else if (!old) cur.push(g.line); });
+        box.value = cur.filter((x, i) => x || i < cur.length - 1).join('\n');
+      }
+      this.lines = lines; this.groups = groups;
+      const pk = res.rows.length, P = this.parts, open = P.filter(p => p.st === 'wait' || p.st === 'read'), bad = P.filter(p => p.st === 'err');
+      const ok = open.length || bad.length ? null : res.total ? res.total === pk : null, miss = ok === true ? '' : AI.gaps(res.rows);
+      const wait = open.find(p => p.msg);
+      $('#vid-sum').innerHTML = `<div class="vs-nums"><span><b>${pk}</b> Pakete${res.total ? ` von ${res.total}` : ''}</span><span><b>${lines.length}</b> Stopps</span></div>
+        ${open.length ? `<p class="vs-note"><span>${wait ? esc(wait.msg) : `KI liest noch … Teil ${P.length - open.length} von ${P.length} fertig`}</span></p>` : ''}
+        ${bad.length ? `<p class="vs-warn">${ICON.warn}<span>${bad.length === 1 ? 'Ein Teil wurde' : bad.length + ' Teile wurden'} nicht gelesen: ${esc(bad[0].msg)} <button type="button" class="linkish" data-vid-retry>Nochmal lesen</button></span></p>` : ''}
         ${ok === true ? `<p class="vs-ok">${ICON.check}<span>Stimmt mit dem Scanner überein (${res.total} Pakete)</span></p>`
-          : ok === false ? `<p class="vs-warn">${ICON.warn}<span>Scanner zeigt <b>${res.total}</b> Pakete, gefunden ${pk} – bitte kurz prüfen oder langsamer filmen</span></p>`
-          : `<p class="vs-note"><span>Gesamtzahl war im Video nicht zu sehen – bitte mit dem Scanner vergleichen</span></p>`}
-        <p class="tiny">${nFrames} Bilder · ${sec} s</p>`;
+          : ok === false ? `<p class="vs-warn">${ICON.warn}<span>${pk < res.total ? `Es fehlen <b>${res.total - pk}</b> Pakete. Nur den fehlenden Teil nachfilmen, die App fügt ihn ein.` : `Scanner zeigt <b>${res.total}</b> Pakete, gefunden ${pk} – bitte kurz prüfen.`}</span></p>`
+          : open.length || bad.length || res.total ? '' : `<p class="vs-note"><span>Gesamtzahl war nicht zu sehen – bitte mit dem Scanner vergleichen</span></p>`}
+        ${miss && !open.length ? `<p class="vs-note"><span>Nicht gesehen: Stopp <b>${miss}</b></span></p>` : ''}`;
+      $('#vid-add').disabled = !lines.length;
+      $('#vid-add').textContent = open.length || bad.length ? 'Schon übernehmen' : 'Übernehmen';
       this.show('result');
     },
     add() {
       const lines = $('#vid-lines').value.split('\n').map(x => x.trim()).filter(Boolean);
       if (!lines.length) return toast('Keine Adressen');
       const n = addAddresses(lines);
-      this.close();
+      this.clear(); this.close();
       toast(n ? `${n} Adresse${n > 1 ? 'n' : ''} aus dem Video übernommen` : 'Schon in der Liste – Pakete ergänzt', 3500);
     },
   };
   document.querySelectorAll('.vid-open').forEach(b => b.onclick = () => Vid.open());
-  ['#vid-rec', '#vid-pick'].forEach(id => $(id).onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; Vid.go(f); });
+  ['#vid-pick', '#vid-pick2'].forEach(id => $(id).onchange = e => { const f = [...(e.target.files || [])]; e.target.value = ''; Vid.go(f); });
+  ['#vid-rec', '#vid-more'].forEach(id => $(id).onclick = () => Vid.camStart());
+  $('#cam-done').onclick = () => Vid.camDone();
+  $('#cam-x').onclick = () => { Vid.buf = []; Vid.fresh = 0; Vid.camDone(); };
+  $('#cam-voice').onclick = () => { settings.camVoice = settings.camVoice === false; persist(); Vid.camVoice(); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && Vid.cam) Vid.camDone(); });     // App gewechselt: Kamera aus, Bilder behalten
+  $('#vid-sum').addEventListener('click', e => { if (e.target.closest('[data-vid-retry]')) Vid.retry(); });
   $('#vid-close').onclick = () => Vid.close();
-  $('#vid').addEventListener('click', e => { if (e.target.id === 'vid') Vid.close(); });
-  $('#vid-cancel').onclick = () => { Vid.run++; Vid.show('start'); };
-  $('#vid-again').onclick = () => Vid.show('start');
+  $('#vid').addEventListener('click', e => { if (e.target.id === 'vid' && !Vid.parts.length && !Vid.cutting) Vid.close(); });
+  $('#vid-cancel').onclick = $('#vid-again').onclick = () => { Vid.clear(); Vid.show('start'); };
   $('#vid-add').onclick = () => Vid.add();
   $('#vid-keys').onclick = () => { Vid.close(); openSettings(); sPage('keys'); };
   $('#q-add').onclick = () => { if (dict.active && dictTarget === $('#q-input')) { dict.stop(); } else quickSubmit(); };

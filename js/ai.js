@@ -97,6 +97,39 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street
     }
     return a.concat(b.slice(Math.max(0, best)));
   }
+  /** Teillisten verbinden – auch wenn ein Teil später nachgefilmt wurde. Die Stopp-Nummer sagt, welche Zeilen zusammengehören:
+      Steht ein Stopp in beiden Teilen, zählt die größere Paketzahl. Ohne Stopp-Nummern: nur Überlappung am Rand. */
+  function join(a, b) {
+    if (!a.length) return b.slice(); if (!b.length) return a.slice();
+    const many = L => L.filter(r => +r.n > 0).length >= L.length * .8;
+    if (!many(a) || !many(b)) return mergeRows(a, b);
+    const key = r => +r.n > 0 ? +r.n + '|' + norm(r.number) : '|' + norm(r.number) + '|' + norm(r.street).slice(0, 8);
+    const group = L => { const m = new Map(); L.forEach(r => { const k = key(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }); return m; };
+    const A = group(a), B = group(b), lastA = key(a[a.length - 1]), firstB = key(b[0]);
+    const out = [...A].map(([k, rows]) => {
+      const o = B.get(k); if (!o) return rows;
+      let res = o.length > rows.length ? o : rows;
+      if (k === lastA && k === firstB) {          // Stopp genau an der Schnittstelle: beide Hälften zusammenzählen, Gleiches nur einmal
+        const left = o.slice(); rows.forEach(r => { const i = left.findIndex(x => rowKey(x) === rowKey(r)); if (i >= 0) left.splice(i, 1); });
+        if (rows.length + left.length > res.length && left.length < o.length) res = rows.concat(left);
+      }
+      return res;
+    });
+    B.forEach((rows, k) => {
+      if (A.has(k)) return;
+      const n = +rows[0].n || Infinity; let i = out.length;
+      while (i > 0 && (+out[i - 1][0].n || 0) > n) i--;
+      out.splice(i, 0, rows);
+    });
+    return out.flat();
+  }
+  /** Lücken in den Stopp-Nummern, z. B. „12, 23–27“ */
+  function gaps(rows) {
+    const s = new Set(rows.map(r => +r.n).filter(n => n > 0 && n < 1000)); if (s.size < 5) return '';
+    const max = Math.max(...s), out = [];
+    for (let i = 1; i <= max; i++) if (!s.has(i)) { let j = i; while (j < max && !s.has(j + 1)) j++; out.push(i === j ? `${i}` : `${i}–${j}`); i = j; }
+    return out.length > 8 ? '' : out.join(', ');
+  }
   const parseJson = out => JSON.parse(String(out).replace(/^[\s\S]*?(\{)/, '$1').replace(/\}[^}]*$/, '}'));
 
   async function geminiVision(key, model, prompt, frames, timeout) {
@@ -106,7 +139,9 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(key).trim() }, signal: AbortSignal.timeout(timeout),
       body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 32000 } }),
     });
-    if (!r.ok) { let m = 'Fehler ' + r.status; try { m = (await r.json()).error.message || m; } catch (_) {} const e = new Error(r.status === 429 ? 'KI-Kontingent kurz erschöpft – gleich nochmal' : m); e.model = r.status === 404 || (r.status === 400 && /model/i.test(m)); throw e; }
+    if (!r.ok) { let m = 'Fehler ' + r.status; try { m = (await r.json()).error.message || m; } catch (_) {} const e = new Error(r.status === 429 ? 'KI-Kontingent kurz erschöpft – gleich nochmal' : m); e.model = r.status === 404 || (r.status === 400 && /model/i.test(m));
+      if (r.status === 429 || r.status >= 500) { const mm = m.match(/retry in\s*([\d.]+)s/i); e.wait = mm ? +mm[1] : 15; e.daily = r.status === 429 && /per ?day/i.test(m); }
+      throw e; }
     const j = await r.json();
     return (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map(p => p.text || '').join('');
   }
@@ -141,7 +176,7 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street
         catch (e) {
           last = e;
           if (e.model) break;
-          if (/Schlüssel|zu groß/.test(e.message) || e.daily) throw e.daily ? new Error('Groq-Tageskontingent aufgebraucht – morgen wieder, oder Gemini-Schlüssel nehmen') : e;
+          if (/Schlüssel|zu groß/.test(e.message) || e.daily) throw e.daily ? new Error('Tageskontingent der KI aufgebraucht – morgen wieder, oder anderen Schlüssel eintragen') : e;
           if (e.wait) {                                                          // Minuten-Kontingent: abwarten und weiter
             if (attempt >= 7) throw e;
             const sec = Math.min(65, Math.ceil(e.wait) + 1);
@@ -172,7 +207,7 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street
     const worker = async () => {
       while (next < chunks.length) {
         const i = next++;
-        res[i] = await visionAsk(key, prompt, chunks[i], 150000, sec => onStep && onStep(done, chunks.length, `Groq-Kontingent: kurz warten (${sec} s) …`));
+        res[i] = await visionAsk(key, prompt, chunks[i], 150000, sec => onStep && onStep(done, chunks.length, `KI ist kurz ausgelastet, weiter in ${sec} s …`));
         onStep && onStep(++done, chunks.length);
       }
     };
@@ -180,11 +215,11 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street
     let rows = [], total = null;
     for (const r of res) {
       const rs = (r.rows || []).filter(x => x && x.street && x.number != null && String(x.number).trim());
-      rows = mergeRows(rows, rs);
+      rows = join(rows, rs);
       if (+r.total > 0) total = Math.max(total || 0, +r.total);
     }
     return { total, rows };
   }
 
-  window.AI = { parse, test, video, _merge: mergeRows };
+  window.AI = { parse, test, video, join, gaps, _merge: mergeRows };
 })();

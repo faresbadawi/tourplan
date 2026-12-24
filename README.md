@@ -246,3 +246,4 @@ Lokal starten: `python3 -m http.server 8931` und http://127.0.0.1:8931 öffnen. 
 - Fehler behoben: Beim Hineinzoomen stand das eigene Fahrzeug im Haus. Es wird jetzt bei jedem Zoom auf die nächste Straße gesetzt (bis 120 m) und bleibt im Stand ruhig liegen.
 - Linke Knopfspalte ohne Lücken; Kartennachweis rechts unter dem Dreh-Knopf.
 - Sehr weit hineingezoomt (ab Stufe 18,5) wird das Fahrzeug zum Pfeil am echten Standort; darunter bleibt es immer auf der Straße.
+- Adressen aus Video: eigene Kamera in der App (`js/scancam.js`) mit Rahmen, Tempo-Anzeige und Ansagen („langsamer“, „ein Stück zurück“). Sie nimmt selbst scharfe, überlappende Bilder auf, ohne Längengrenze. Gelesen wird in Teilen, schon während des Filmens. Nicht gelesene Teile lassen sich wiederholen, fehlende nachfilmen (Abgleich über die Stopp-Nummern). Aus der Galerie gehen mehrere Videos auf einmal.
