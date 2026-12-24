@@ -1819,10 +1819,12 @@
   enableSwipe($('#route-list'), { onLeft: removeStop, onRight: id => toggleDone(id) });
 
   /* ---------- Eingabe & Diktat ---------- */
-  /** Text → Adresszeilen: mit Gemini-Schlüssel per KI, sonst (oder bei Fehler) mit der eigenen Erkennung */
+  /** Text → Adresszeilen: lange Sätze per KI, sonst (oder bei Fehler) mit der eigenen Erkennung */
   let aiBusy = false;
+  const wantsAI = raw => !!raw.trim() && !!window.AI && navigator.onLine && (!!textKey() || raw.trim().split(/\s+/).length > 6);
   async function toLines(raw, busyEl) {
-    if (!textKey() || !raw.trim() || !window.AI) return parseText(raw);
+    // Kurzes („Lindenweg 3“) versteht die eigene Erkennung sofort – die gemeinsame KI nur für lange Sätze
+    if (!wantsAI(raw)) return parseText(raw);
     aiBusy = true; if (busyEl) busyEl.classList.add('loading');
     try {
       const lines = await AI.parse(raw, textKey(), Geo.streetNames());
@@ -1951,7 +1953,7 @@
   async function quickSubmit() {
     if (aiBusy) return;
     const ta = $('#q-input');
-    if (textKey() && ta.value.trim()) $('#q-state').textContent = 'KI sortiert die Adressen …';
+    if (wantsAI(ta.value)) $('#q-state').textContent = 'KI sortiert die Adressen …';
     const lines = await toLines(ta.value, $('#q-add'));
     $('#q-state').textContent = dict.active ? 'Ich höre zu … zum Beenden antippen' : 'Antippen und sprechen';
     if (!lines.length) return;
@@ -2010,7 +2012,7 @@
   /* ---------- Adressen aus einem Video vom Zustellgerät ----------
      Kamera in der App (scancam.js) oder fertige Videos → Bilder → in Teilen zu je ~20 Bildern an die KI → Adressen mit Paketzahl.
      Jeder Teil wird einzeln gelesen (bei der Kamera schon während des Filmens). Geht einer schief, wird nur er wiederholt; Fehlendes lässt sich nachfilmen. */
-  /** Zwei Schlüssel: oben für diktierte Sätze (z. B. Groq), unten Gemini für Videos – fehlt einer, gilt der andere */
+  /** Eigene Schlüssel sind freiwillig – ohne läuft alles über die gemeinsame KI der App. Zwei Felder: oben für diktierte Sätze (z. B. Groq), unten Gemini für Videos – fehlt einer, gilt der andere */
   const textKey = () => settings.aiKey || settings.geminiKey || '';
   const videoKey = () => settings.geminiKey || settings.aiKey || '';
   const Vid = {
@@ -2018,12 +2020,10 @@
     open() {
       if (!$('#quick').hidden) closeQuick();
       if (this.parts.length) this.refresh(); else this.show('start');       // angefangene Aufnahme bleibt erhalten
-      $('#vid-nokey').hidden = !!videoKey();
       $('#vid').hidden = false;
     },
     close() { this.camStop(); if (this.cutting) { this.run++; this.cutting = false; } $('#vid').hidden = true; },
     clear() { this.run++; this.parts = []; this.lines = []; this.groups = new Map(); this.cutting = false; $('#vid-lines').value = ''; },
-    needKey() { if (videoKey()) return false; $('#vid-nokey').hidden = false; toast('Bitte zuerst einen KI-Schlüssel eintragen', 3500); return true; },
     show(w) { ['start', 'work', 'result'].forEach(k => { $('#vid-' + k).hidden = k !== w; }); },
     state(t, f) { $('#vid-state').textContent = t; if (f != null) $('#vid-fill').style.width = Math.round(Math.max(0, Math.min(1, f)) * 100) + '%'; },
     /** Video-Datei → JPEG-Bilder (Daten-URLs) */
@@ -2066,7 +2066,7 @@
     },
     /** Fertige Videos (auch mehrere) der Reihe nach */
     async go(files) {
-      files = [...(files || [])]; if (!files.length || this.needKey()) return;
+      files = [...(files || [])]; if (!files.length) return;
       const run = this.run; let bad = '';
       this.cutting = true; this.show('work'); $('#vid-img').removeAttribute('src');
       for (let i = 0; i < files.length; i++) {
@@ -2087,7 +2087,7 @@
     addPart(frames) { if (frames.length) { this.parts.push({ frames, st: 'wait', msg: '' }); this.pump(); } },
     /** Teile lesen: Gemini zwei gleichzeitig, Groq nacheinander */
     pump() {
-      const key = videoKey(), max = /^gsk_/i.test(key.trim()) ? 1 : 2, run = this.run;
+      const key = videoKey(), max = 2, run = this.run;
       while (this.parts.filter(p => p.st === 'read').length < max) {
         const p = this.parts.find(x => x.st === 'wait'); if (!p) break;
         p.st = 'read'; p.msg = '';
@@ -2100,10 +2100,9 @@
     retry() { this.parts.forEach(p => { if (p.st === 'err') p.st = 'wait'; }); this.pump(); },
     /* ----- Kamera (Rahmen, roter Knopf, Zeitgrenze) ----- */
     async camStart() {
-      if (this.needKey()) return;
       this.buf = []; this.fresh = 0; this.base = this.parts.length;
       const box = $('#cam'); box.hidden = false; box.classList.remove('rec', 'fast'); this.camClock(0); $('#cam-tip').textContent = 'Ganze Liste in den Rahmen halten';
-      const cam = this.cam = new ScanCam({ video: $('#cam-video'), frame: $('#cam-frame'), width: /^gsk_/i.test(videoKey().trim()) ? 720 : 900,
+      const cam = this.cam = new ScanCam({ video: $('#cam-video'), frame: $('#cam-frame'), width: 900,
         onFrame: f => {
           this.buf.push(f); this.fresh++;
           if (this.buf.length >= this.PART) { this.addPart(this.buf); this.buf = this.buf.slice(-this.OVER); this.fresh = 0; }      // Teil voll → im Hintergrund schon lesen
@@ -2209,7 +2208,6 @@
   $('#vid').addEventListener('click', e => { if (e.target.id === 'vid' && !Vid.parts.length && !Vid.cutting) Vid.close(); });
   $('#vid-cancel').onclick = $('#vid-again').onclick = () => { Vid.clear(); Vid.show('start'); };
   $('#vid-add').onclick = () => Vid.add();
-  $('#vid-keys').onclick = () => { Vid.close(); openSettings(); sPage('keys'); };
   $('#q-add').onclick = () => { if (dict.active && dictTarget === $('#q-input')) { dict.stop(); } else quickSubmit(); };
   (function () {
     // Großes Mikrofon: antippen = an/aus, gedrückt halten = sprechen solange gehalten

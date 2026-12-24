@@ -339,21 +339,21 @@
           <span class="track"><span class="thumb"></span></span>
           <span>Intelligente Text-Erkennung<br><small>Zahlwörter, Paketzahlen und mehrere Adressen in einem Satz verstehen</small></span>
         </label>
-        <h3 class="mini">KI für diktierte Sätze <em class="opt">optional · kostenlos</em></h3>
-        <label class="field"><span>KI-Schlüssel für diktierte Sätze <em>kostenlos: Groq (console.groq.com) oder Gemini</em></span>
+        <h3 class="mini">KI <em class="opt">läuft ohne Schlüssel</em></h3>
+        <label class="field"><span>Eigener Schlüssel für diktierte Sätze <em>nicht nötig – Groq oder Gemini</em></span>
           <div class="input-row">
-            <input id="s-ai-key" type="text" autocomplete="off" spellcheck="false" placeholder="gsk_… oder Gemini-Schlüssel  (leer = ohne KI)">
+            <input id="s-ai-key" type="text" autocomplete="off" spellcheck="false" placeholder="gsk_… oder Gemini-Schlüssel  (leer lassen)">
             <button class="btn ghost" id="s-ai-test">Testen</button>
           </div>
         </label>
-        <p class="sheet-note" id="s-ai-note">Mit Schlüssel ordnet eine schnelle KI (Groq) lange diktierte Sätze in Straße, Hausnummer, Ort und Pakete – passend zu den Straßen deines Gebiets. Dafür gehen der Text und Straßennamen an Groq.</p>
-        <label class="field"><span>Gemini-Schlüssel für Videos vom Scanner <em>kostenlos: aistudio.google.com → Get API key</em></span>
+        <p class="sheet-note" id="s-ai-note">Die KI ordnet diktierte Sätze in Straße, Hausnummer, Ort und Pakete und liest Videos. Sie ist schon eingebaut, du musst nichts eintragen. Dafür gehen Text, Bilder und Straßennamen an Cloudflare, mit eigenem Schlüssel an Groq oder Gemini.</p>
+        <label class="field"><span>Eigener Gemini-Schlüssel für Videos <em>nicht nötig – nur als Ersatz</em></span>
           <div class="input-row">
             <input id="s-gem-key" type="text" autocomplete="off" spellcheck="false" placeholder="Schlüssel von aistudio.google.com">
             <button class="btn ghost" id="s-gem-test">Testen</button>
           </div>
         </label>
-        <p class="sheet-note" id="s-gem-note">Videos liest Gemini am genauesten. Ist hier ein Schlüssel eingetragen, nimmt die App ihn für Videos – der obere (z. B. Groq) bleibt für diktierte Sätze.</p>
+        <p class="sheet-note" id="s-gem-note">Videos liest zuerst die eingebaute KI. Klappt das einmal nicht, nimmt die App deinen eigenen Schlüssel.</p>
         <h3 class="mini">Genauere Hausnummern <em class="opt">optional</em></h3>
         <label class="field"><span>HERE-Schlüssel <em>auf platform.here.com</em></span>
           <div class="input-row">
@@ -453,8 +453,7 @@
         <p class="sheet-note">Filme die Paketliste auf dem Scanner und scrolle langsam von oben bis unten. Ein Video darf bis zu 3 Minuten lang sein.</p>
         <button class="btn primary wide big vid-pick" id="vid-rec" type="button"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="m16 10.5 5-3v9l-5-3"/></svg><span>Video aufnehmen</span></button>
         <label class="btn secondary wide vid-pick"><svg viewBox="0 0 24 24"><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3M12 4v11M7.5 10.5 12 15l4.5-4.5"/></svg><span>Videos aus der Galerie</span><input type="file" id="vid-pick" accept="video/*" multiple hidden></label>
-        <p class="vid-nokey" id="vid-nokey" hidden>Dafür braucht die App einen kostenlosen KI-Schlüssel. Am besten Google Gemini (liest Videos am genauesten): <b>aistudio.google.com → Get API key</b>. Eintragen unter <button type="button" class="linkish" id="vid-keys">Einstellungen → Schlüssel &amp; KI</button>.</p>
-        <p class="tiny">Die Bilder gehen zum Lesen an die KI deines Schlüssels (Gemini oder Groq) und werden nicht gespeichert.</p>
+        <p class="tiny">Zum Lesen gehen die Bilder an die KI der App bei Cloudflare. Die App speichert sie nicht. Klappt das nicht und du hast einen eigenen Schlüssel eingetragen, gehen sie an Gemini oder Groq.</p>
       </div>
       <div id="vid-work" hidden>
         <div class="vid-thumb"><img id="vid-img" alt=""></div>

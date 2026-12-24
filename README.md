@@ -247,3 +247,4 @@ Lokal starten: `python3 -m http.server 8931` und http://127.0.0.1:8931 öffnen. 
 - Linke Knopfspalte ohne Lücken; Kartennachweis rechts unter dem Dreh-Knopf.
 - Sehr weit hineingezoomt (ab Stufe 18,5) wird das Fahrzeug zum Pfeil am echten Standort; darunter bleibt es immer auf der Straße.
 - Adressen aus Video: Kamera in der App (`js/scancam.js`) mit Rahmen, rotem Aufnahmeknopf und Zeitgrenze (3 Minuten, `Vid.LIMIT`). Keine Ansagen, nur „Langsamer“, wenn zu schnell gescrollt wird. Gelesen wird in Teilen; nicht gelesene lassen sich wiederholen, Fehlendes nachfilmen (Abgleich über die Stopp-Nummern). Aus der Galerie gehen mehrere Videos auf einmal.
+- KI ohne Schlüssel: gemeinsamer Cloudflare Worker `tourplan-ki` (Ordner `ki/`, Workers AI, Gemma 4). Feste Aufgaben, nur von der App-Adresse, Tagesgrenze für alle und je Anschluss unter dem Freikontingent. Eigene Schlüssel bleiben als Ersatz möglich.

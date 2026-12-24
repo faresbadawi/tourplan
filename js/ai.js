@@ -81,8 +81,27 @@
     throw last;
   }
 
+  /* Gemeinsame KI der App (Cloudflare Worker, Ordner ki/): Standard, ohne Schlüssel */
+  const SHARED = 'https://tourplan-ki.stretching-reminder-worker.workers.dev';
+  async function shared(path, body, timeout) {
+    let r;
+    try { r = await fetch(SHARED + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeout) }); }
+    catch (e) { throw new Error(e.name === 'TimeoutError' ? 'Die KI braucht gerade zu lange – nochmal versuchen' : 'Keine Verbindung zur KI – Internet prüfen'); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(r.status === 429 ? 'Tagesgrenze der KI erreicht – morgen geht es wieder' : (j.error || {}).message || 'KI antwortet gerade nicht'); e.daily = r.status === 429; throw e; }
+    return j;
+  }
+  /** Teil über die gemeinsame KI lesen; einmal wiederholen */
+  async function sharedVision(frames, names) {
+    for (let i = 0; ; i++) {
+      try { const j = await shared('/video', { frames, names }, 60000); j.model = 'gemeinsame KI'; return j; }
+      catch (e) { if (e.daily || i >= 1) throw e; await new Promise(r => setTimeout(r, 1500)); }
+    }
+  }
+
   /** Text → Adresszeilen „Straße Nr, Ort, N Pakete“ */
   async function parse(text, key, streets) {
+    if (!key) { const seen = new Set(), n = []; for (const s of streets) { const x = `${s.n} (${s.p})${s.a ? '' : '*'}`; if (seen.has(x)) continue; seen.add(x); n.push(x); if (n.length >= 450) break; } return toLines((await shared('/text', { text, names: n }, 12000)).stops); }
     // eigenes Gebiet zuerst, Liste knapp halten (kostenlose Kontingente zählen Wörter)
     const seen = new Set(), names = [];
     for (const s of streets) { const k = s.n + '|' + s.p; if (seen.has(k)) continue; seen.add(k); names.push(`${s.n} (${s.p})${s.a ? '' : '*'}`); if (names.length >= 450) break; }
@@ -90,7 +109,7 @@
 Zerlege den Text in einzelne Zustell-Adressen.
 Regeln:
 - Jede Hausnummer ist ein eigener Stopp („Lindenweg 3 und 5“ = zwei Stopps).
-- Paketzahl: „Pakete“, „Päckchen“, „x“, oder eine Zahl nach einem Bindestrich hinter der Hausnummer („Hauptstraße 5 - 3“ = 3 Pakete). Ohne Angabe: null.
+- Paketzahl: „Pakete“, „Päckchen“, „x“, oder eine Zahl nach einem Bindestrich hinter der Hausnummer („Hauptstraße 5 - 3“ oder gesprochen „Hauptstraße 5 minus 3“ = Hausnummer 5, 3 Pakete; niemals rechnen). Ohne Angabe: null.
 - Straßennamen: nimm wenn möglich genau einen Namen aus der Liste (auch bei anders gehörtem, ähnlich klingendem Namen). Mit * markierte liegen außerhalb des Gebiets – nur wenn eindeutig gemeint.
 - place: nur wenn der Ort genannt wurde oder die Straße nur in einem Ort der Liste vorkommt, sonst leer.
 - Erfinde keine Adressen.
@@ -98,7 +117,10 @@ Antworte nur mit JSON: {"stops":[{"street":"…","number":"…","place":"…","p
 Straßen im Gebiet: ${names.join('; ') || '(keine Liste)'}`;
     const out = await ask(key, system, 'Text: ' + text);
     const j = JSON.parse(out.replace(/^```(json)?|```$/g, '').trim());
-    return (j.stops || []).filter(s => s && s.street).map(s => {
+    return toLines(j.stops);
+  }
+  function toLines(stops) {
+    return (stops || []).filter(s => s && s.street).map(s => {
       const pk = +s.packages > 0 ? +s.packages : 0;
       return [[s.street, s.number].filter(Boolean).join(' ').trim(), (s.place || '').trim(), pk ? `${pk} Paket${pk === 1 ? '' : 'e'}` : ''].filter(Boolean).join(', ');
     });
@@ -116,25 +138,41 @@ Aufgabe: Schreibe ALLE Paket-Zeilen der Liste in der Reihenfolge der Liste auf �
 - Dieselbe Adresse mehrmals untereinander = mehrere Pakete: jede Zeile einzeln aufführen (Name und Sendungsart helfen beim Unterscheiden).
 - Ignoriere Hinweise wie zustellen, Merkkarte, Achtung, PRIO, Wunschtag, Filial-Routing, Einzelablage, Dialogpost (die Zeile selbst zählt aber als Paket).
 - Ignoriere „Zum Standort fahren“ (Depot), Knöpfe und Kopfzeilen.
+- n ist die große Stopp-Nummer ganz links. Ist sie nicht im Bild oder abgeschnitten, schreibe null – niemals selbst durchzählen und nicht mit der Hausnummer verwechseln.
 - Halb abgeschnittene Zeilen nur, wenn die Adresse lesbar ist; nichts erfinden.
 - Hausnummern mit Buchstaben genau übernehmen (1b, 3A → 3a). „Str.“ ausschreiben als „Straße“.
 - Steht irgendwo eine Gesamtzahl wie „146 Paket“, gib sie als total an, sonst null.
-Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street":"…","number":"…","name":"nur erstes Wort des Namens","kind":"Sendungsart kurz"}]}`;
+Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer oder null,"street":"…","number":"…","name":"nur erstes Wort des Namens","kind":"Sendungsart kurz"}]}`;
 
   const norm = t => String(t || '').toLowerCase().replace(/ß/g, 'ss').replace(/str\.?\b/g, 'strasse').replace(/[^a-z0-9äöü]/g, '');
   const rowKey = r => [r.n || '', norm(r.number), norm(r.street).slice(0, 8), norm(r.name).slice(0, 4), norm(r.kind).replace(/paket|dhl/g, '')].join('|');
   const coreKey = r => [r.n || '', norm(r.number), norm(r.street).slice(0, 8)].join('|');
 
-  /** Zwei überlappende Teillisten zusammenfügen (Ende von a = Anfang von b) */
+  /** Zwei überlappende Teillisten zusammenfügen (Ende von a ≈ Anfang von b).
+      Verträgt einzelne falsch gelesene oder ausgelassene Zeilen am Rand: gesucht wird die beste Zuordnung, nicht die exakte. */
   function mergeRows(a, b) {
-    if (!a.length) return b.slice();
-    let best = -1;
-    for (let k = Math.min(a.length, b.length); k > 0; k--) {          // größte Überlappung, bei der alle Zeilen passen
-      let ok = true;
-      for (let i = 0; i < k && ok; i++) ok = rowKey(a[a.length - k + i]) === rowKey(b[i]) || coreKey(a[a.length - k + i]) === coreKey(b[i]) && k >= 3;
-      if (ok) { best = k; break; }
+    if (!a.length) return b.slice(); if (!b.length) return a.slice();
+    const off = Math.max(0, a.length - 60), A = a.slice(off), n = A.length, m = Math.min(b.length, 60);
+    const same = (x, y) => {
+      if (norm(x.number) !== norm(y.number) || norm(x.street).slice(0, 6) !== norm(y.street).slice(0, 6)) return -4;
+      const p = norm(x.name).slice(0, 5), q = norm(y.name).slice(0, 5); let d = Math.abs(p.length - q.length); for (let i = 0; i < Math.min(p.length, q.length); i++) d += p[i] !== q[i];
+      return p && q && d > 1 ? -1 : 3;                                          // gleiche Adresse, anderer Name = meist ein weiteres Paket
+    };
+    const GAP = -1.5, D = Array.from({ length: n + 1 }, () => new Float64Array(m + 1)), W = Array.from({ length: n + 1 }, () => new Uint8Array(m + 1));
+    for (let y = 1; y <= m; y++) { D[0][y] = y * GAP; W[0][y] = 2; }              // Anfang von a darf frei übrig bleiben (Spalte 0 = 0)
+    for (let x = 1; x <= n; x++) for (let y = 1; y <= m; y++) {
+      const d = D[x - 1][y - 1] + same(A[x - 1], b[y - 1]), u = D[x - 1][y] + GAP, l = D[x][y - 1] + GAP;
+      D[x][y] = Math.max(d, u, l); W[x][y] = D[x][y] === d ? 1 : D[x][y] === u ? 3 : 2;
     }
-    return a.concat(b.slice(Math.max(0, best)));
+    let y = 0; for (let k = 1; k <= m; k++) if (D[n][k] > D[n][y]) y = k;         // Rest von b darf frei übrig bleiben
+    if (!y) return a.concat(b);
+    let x = n; const mid = [], rest = b.slice(y);
+    while (y > 0) {
+      if (x > 0 && W[x][y] === 1) { x--; y--; mid.push(A[x]); if (same(A[x], b[y]) < 0) mid.splice(mid.length - 1, 0, b[y]); }
+      else if (x > 0 && W[x][y] === 3) mid.push(A[--x]);
+      else mid.push(b[--y]);
+    }
+    return a.slice(0, off + x).concat(mid.reverse(), rest);
   }
   /** Teillisten verbinden – auch wenn ein Teil später nachgefilmt wurde. Die Stopp-Nummer sagt, welche Zeilen zusammengehören:
       Steht ein Stopp in beiden Teilen, zählt die größere Paketzahl. Ohne Stopp-Nummern: nur Überlappung am Rand. */
@@ -164,7 +202,7 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street
   }
   /** Lücken in den Stopp-Nummern, z. B. „12, 23–27“ */
   function gaps(rows) {
-    const s = new Set(rows.map(r => +r.n).filter(n => n > 0 && n < 1000)); if (s.size < 5) return '';
+    const s = new Set(rows.map(r => +r.n).filter(n => n > 0 && n < 1000)); if (s.size < 5 || rows.filter(r => +r.n > 0).length < rows.length * .8) return '';
     const max = Math.max(...s), out = [];
     for (let i = 1; i <= max; i++) if (!s.has(i)) { let j = i; while (j < max && !s.has(j + 1)) j++; out.push(i === j ? `${i}` : `${i}–${j}`); i = j; }
     return out.length > 8 ? '' : out.join(', ');
@@ -234,26 +272,30 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street
     throw last && /Failed to fetch|network|timed? ?out|aborted/i.test(last.message) ? new Error('Keine Verbindung zur KI – Internet prüfen') : last;
   }
 
-  /** frames: JPEG-Daten-URLs in Video-Reihenfolge → { total, rows } */
+  /** frames: JPEG-Daten-URLs in Video-Reihenfolge → { total, rows }. Zuerst die gemeinsame KI, ein eigener Schlüssel ist nur Ersatz */
   async function video(frames, key, streets, onStep) {
-    const groq = kind(key) === 'groq';
+    try { return await readAll(frames, '', streets, onStep); }
+    catch (e) { if (!key) throw e; return readAll(frames, key, streets, onStep); }
+  }
+  async function readAll(frames, key, streets, onStep) {
+    const own = !!key, groq = own && kind(key) === 'groq';
     // Groq (kostenlos): wenige Wörter pro Minute → Straßenliste weglassen (die App gleicht danach selbst ab), höchstens 40 Bilder
     if (groq && frames.length > 40) { const st = frames.length / 40; frames = Array.from({ length: 40 }, (_, i) => frames[Math.floor(i * st)]); }
     const seen = new Set(), names = [];
     if (!groq) for (const s of streets || []) { if (seen.has(s.n)) continue; seen.add(s.n); names.push(s.n); if (names.length >= 500) break; }
     const prompt = VIDEO_RULES + (names.length ? `\nWichtig: Schreibe jede Straße so ab, wie sie im Bild steht. Diese Liste bekannter Straßen dient nur als Hilfe bei schlecht lesbaren Buchstaben. Steht im Bild eine andere Straße, bleibt es bei der aus dem Bild: ${names.join('; ')}` : '');
-    const size = groq ? 3 : 32, overlap = groq ? 0 : 2;          // Groq: höchstens 3 Bilder je Anfrage; die Bilder selbst überlappen schon
+    const size = groq ? 3 : own ? 32 : 5, overlap = own && !groq ? 2 : 0;          // Groq: höchstens 3 Bilder je Anfrage; die Bilder selbst überlappen schon
     const chunks = [];
     for (let i = 0; i < frames.length; i += size - overlap) { chunks.push(frames.slice(i, i + size)); if (i + size >= frames.length) break; }
     const res = new Array(chunks.length); let done = 0, next = 0;
     const worker = async () => {
       while (next < chunks.length) {
         const i = next++;
-        res[i] = await visionAsk(key, prompt, chunks[i], 150000, sec => onStep && onStep(done, chunks.length, `KI ist kurz ausgelastet, weiter in ${sec} s …`));
+        res[i] = !own ? await sharedVision(chunks[i], names) : await visionAsk(key, prompt, chunks[i], 150000, sec => onStep && onStep(done, chunks.length, `KI ist kurz ausgelastet, weiter in ${sec} s …`));
         onStep && onStep(++done, chunks.length);
       }
     };
-    await Promise.all(Array.from({ length: Math.min(groq ? 1 : 4, chunks.length) }, worker));     // Groq nacheinander
+    await Promise.all(Array.from({ length: Math.min(groq ? 1 : 3, chunks.length) }, worker));     // Groq nacheinander
     let rows = [], total = null; const model = (res.find(r => r && r.model) || {}).model || '';
     for (const r of res) {
       const rs = (r.rows || []).filter(x => x && x.street && x.number != null && String(x.number).trim());

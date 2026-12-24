@@ -1,0 +1,10 @@
+{
+  // Gemeinsame KI für die App. Veröffentlichen: npx wrangler deploy
+  "name": "tourplan-ki",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "ai": { "binding": "AI" },
+  "durable_objects": { "bindings": [{ "name": "TAG", "class_name": "Tag" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tag"] }]
+}

@@ -1,0 +1,99 @@
+// Cloudflare Worker „tourplan-ki“: gemeinsame KI für alle Nutzer der App, ohne eigenen Schlüssel.
+// Rechnet mit Workers AI (Freikontingent 10.000 Neuronen am Tag). Kein allgemeiner KI-Zugang: die Aufgaben stehen fest hier drin.
+//   POST /video  { frames: [JPEG-Daten-URL, …], names: [Straße, …] } → { total, rows, model }
+//   POST /text   { text, names: [Straße, …] }                        → { stops, model }
+import { DurableObject } from 'cloudflare:workers';
+
+const ORIGINS = ['https://faresbadawi.github.io', 'http://localhost:8931'];
+// Neuronen je Token (Preisliste Workers AI): Eingabe, Ausgabe
+const MODELS = {
+  '@cf/google/gemma-4-26b-a4b-it': [0.0091, 0.0273],
+};
+const DAY = 9000;            // Neuronen am Tag für alle zusammen – bleibt unter dem Freikontingent, also nie Kosten
+const PER_IP = 3000;         // Neuronen am Tag je Anschluss (mehrere lange Touren)
+const RESERVE = 60;          // wird vor jeder Anfrage vorgemerkt, danach durch den echten Verbrauch ersetzt
+const MAX_FRAMES = 6, MAX_BODY = 3e6;
+
+const VIDEO = `Die Bilder stammen der Reihe nach aus einem Video vom Bildschirm eines DHL-Zustellgeräts (Scanner). Darauf wird langsam durch die Liste der Sendungen gescrollt; aufeinanderfolgende Bilder überlappen stark.
+Jede Zeile der Liste ist GENAU EIN Paket: links eine große Stopp-Nummer, daneben fett „Straße Hausnummer, Name“, darunter die Sendungsart (z. B. „Paket M“, „DHL Kleinpaket“, „DHL Connect L“).
+Aufgabe: Schreibe ALLE Paket-Zeilen der Liste in der Reihenfolge der Liste auf – jede Zeile genau einmal, auch wenn sie auf mehreren Bildern zu sehen ist.
+- Dieselbe Adresse mehrmals untereinander = mehrere Pakete: jede Zeile einzeln aufführen (Name und Sendungsart helfen beim Unterscheiden).
+- Ignoriere Hinweise wie zustellen, Merkkarte, Achtung, PRIO, Wunschtag, Filial-Routing, Einzelablage, Dialogpost (die Zeile selbst zählt aber als Paket).
+- Ignoriere „Zum Standort fahren“ (Depot), Knöpfe und Kopfzeilen.
+- n ist die große Stopp-Nummer ganz links. Ist sie nicht im Bild oder abgeschnitten, schreibe null – niemals selbst durchzählen und nicht mit der Hausnummer verwechseln.
+- Halb abgeschnittene Zeilen nur, wenn die Adresse lesbar ist; nichts erfinden.
+- Hausnummern mit Buchstaben genau übernehmen (1b, 3A → 3a). „Str.“ ausschreiben als „Straße“.
+- Steht irgendwo eine Gesamtzahl wie „146 Paket“, gib sie als total an, sonst null.
+Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer oder null,"street":"…","number":"…","name":"nur erstes Wort des Namens","kind":"Sendungsart kurz"}]}`;
+const TEXT = `Du hilfst einem Paketzusteller in Deutschland. Er diktiert oder tippt Adressen; die Spracherkennung macht Fehler.
+Zerlege den Text in einzelne Zustell-Adressen.
+Regeln:
+- Jede Hausnummer ist ein eigener Stopp („Lindenweg 3 und 5“ = zwei Stopps).
+- Paketzahl: „Pakete“, „Päckchen“, „x“, oder eine Zahl nach einem Bindestrich hinter der Hausnummer („Hauptstraße 5 - 3“ oder gesprochen „Hauptstraße 5 minus 3“ = Hausnummer 5, 3 Pakete; niemals rechnen). Ohne Angabe: null.
+- Straßennamen: nimm wenn möglich genau einen Namen aus der Liste (auch bei anders gehörtem, ähnlich klingendem Namen). Mit * markierte liegen außerhalb des Gebiets – nur wenn eindeutig gemeint.
+- place: nur wenn der Ort genannt wurde oder die Straße nur in einem Ort der Liste vorkommt, sonst leer.
+- Erfinde keine Adressen.
+Antworte nur mit JSON: {"stops":[{"street":"…","number":"…","place":"…","packages":Zahl oder null}]}
+Straßen im Gebiet: `;
+
+/** Verbrauch des Tages, eine Instanz für alle */
+export class Tag extends DurableObject {
+  async take(ip) {
+    const day = new Date().toISOString().slice(0, 10);          // Cloudflare zählt nach UTC-Tagen
+    let s = await this.ctx.storage.get('s');
+    if (!s || s.day !== day) s = { day, all: 0, ip: {} };
+    const mine = s.ip[ip] || 0;
+    if (s.all + RESERVE > DAY || mine + RESERVE > PER_IP) return false;
+    s.all += RESERVE; s.ip[ip] = mine + RESERVE;
+    await this.ctx.storage.put('s', s); return true;
+  }
+  async settle(ip, used) {
+    const s = await this.ctx.storage.get('s'); if (!s) return;
+    const d = used - RESERVE; s.all = Math.max(0, s.all + d); s.ip[ip] = Math.max(0, (s.ip[ip] || 0) + d);
+    await this.ctx.storage.put('s', s);
+  }
+}
+
+const parse = t => { if (t && typeof t === 'object') return t; const s = String(t || ''); return JSON.parse(s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1)); };
+
+export default {
+  async fetch(req, env) {
+    const origin = req.headers.get('Origin') || '', okOrigin = ORIGINS.includes(origin);
+    const cors = { 'Access-Control-Allow-Origin': okOrigin ? origin : ORIGINS[0], 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400', Vary: 'Origin' };
+    const out = (status, body) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+    const no = (status, message, code) => out(status, { error: { message, code } });
+    if (req.method === 'OPTIONS') return new Response(null, { status: okOrigin ? 204 : 403, headers: cors });
+    if (!okOrigin) return no(403, 'Nur aus der App');
+    if (req.method !== 'POST') return no(405, 'Nur POST');
+    if (+(req.headers.get('Content-Length') || 0) > MAX_BODY) return no(413, 'Anfrage zu groß');
+    let b; try { b = await req.json(); } catch { return no(400, 'Kein JSON'); }
+    const path = new URL(req.url).pathname;
+    const names = (Array.isArray(b.names) ? b.names : []).filter(x => typeof x === 'string').slice(0, 450).map(x => x.slice(0, 60)).join('; ');
+    let messages;
+    if (path === '/video') {
+      const f = b.frames;
+      if (!Array.isArray(f) || !f.length || f.length > MAX_FRAMES || !f.every(x => typeof x === 'string' && x.startsWith('data:image/jpeg;base64,'))) return no(400, 'Bilder fehlen oder zu viele');
+      messages = [{ role: 'user', content: [{ type: 'text', text: VIDEO + (names ? `\nSchreibe jede Straße so ab, wie sie im Bild steht. Bekannte Straßen, nur als Hilfe bei schlecht lesbaren Buchstaben: ${names}` : '') }, ...f.map(url => ({ type: 'image_url', image_url: { url } }))] }];
+    } else if (path === '/text') {
+      if (typeof b.text !== 'string' || !b.text.trim() || b.text.length > 4000) return no(400, 'Text fehlt oder zu lang');
+      messages = [{ role: 'system', content: TEXT + (names || '(keine Liste)') }, { role: 'user', content: 'Text: ' + b.text }];
+    } else return no(404, 'Unbekannt');
+
+    const ip = req.headers.get('CF-Connecting-IP') || 'x', tag = env.TAG.get(env.TAG.idFromName('alle'));
+    if (!await tag.take(ip)) return no(429, 'Tagesgrenze der gemeinsamen KI erreicht', 'day');
+    let used = 0, last;
+    try {
+      for (const model of [...Object.keys(MODELS), Object.keys(MODELS)[0]]) {          // bei Fehler ein zweiter Versuch
+        try {
+          const r = await env.AI.run(model, { messages, temperature: 0, max_tokens: 4000, chat_template_kwargs: { enable_thinking: false } });
+          const u = r.usage || {}, p = MODELS[model];
+          used += u.neurons || (u.prompt_tokens || 3000) * p[0] + (u.completion_tokens || 1500) * p[1];
+          const j = parse(r.response ?? r.choices?.[0]?.message?.content);
+          return out(200, path === '/video' ? { total: +j.total || null, rows: Array.isArray(j.rows) ? j.rows : [], model, usage: u } : { stops: Array.isArray(j.stops) ? j.stops : [], model, usage: u });
+        } catch (e) { last = e; }
+      }
+      console.log('KI-Fehler', String(last && last.message).slice(0, 300));
+      return /neuron|allocation|4006/i.test(String(last && last.message)) ? no(429, 'Tagesgrenze der gemeinsamen KI erreicht', 'day') : no(502, 'KI antwortet gerade nicht: ' + String(last && last.message).slice(0, 160));
+    } finally { await tag.settle(ip, used); }
+  },
+};
