@@ -3,8 +3,48 @@
    (Jeder andere Schlüssel – Google Gemini, alte „AIza…“ oder neuere Formate – gilt als Gemini.) */
 (function () {
   const GROQ_MODELS = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant'];
-  const GEMINI_MODELS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+  const GEMINI_MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+  const GROQ_VISION = ['qwen/qwen3.8-27b', 'qwen/qwen3.6-27b'];
   const good = {};
+  const spent = {};                                  // Modell → Tageskontingent aufgebraucht (bis Mitternacht oder Neustart)
+  const today = () => new Date().toDateString();
+  const lists = {};
+  /** Welche Modelle gibt es gerade? Anbieter schalten alte ab – deshalb beim Anbieter nachfragen, feste Namen nur als Ersatz.
+      Jedes Gemini-Modell hat ein eigenes Kontingent: erst das genaue Flash, dann Flash-Lite, dann ältere. */
+  async function models(key, vision) {
+    const k = kind(key), id = k + String(key).trim();
+    if (!lists[id]) lists[id] = (async () => {
+      const r = await fetch(k === 'groq' ? 'https://api.groq.com/openai/v1/models' : 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200',
+        { headers: k === 'groq' ? { 'Authorization': 'Bearer ' + String(key).trim() } : { 'x-goog-api-key': String(key).trim() }, signal: AbortSignal.timeout(6000) });
+      if (!r.ok) throw new Error('Liste ' + r.status);
+      const j = await r.json();
+      return k === 'groq' ? (j.data || []).filter(m => m.active !== false).map(m => m.id)
+        : (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace('models/', ''));
+    })().catch(() => { delete lists[id]; return []; });
+    const all = await lists[id];
+    if (k === 'groq') {
+      if (!vision) return [...new Set([...GROQ_MODELS.filter(m => !all.length || all.includes(m)), ...GROQ_MODELS])];
+      return [...new Set([...all.filter(m => /^qwen\/qwen3\.[6-9]|vision|-vl\b|llama-4/i.test(m)).sort().reverse(), ...GROQ_VISION])];
+    }
+    const ver = m => +(m.match(/^gemini-([\d.]+)-/) || [])[1] || 0;
+    const pick = re => all.filter(m => re.test(m)).sort((a, b) => ver(b) - ver(a));
+    const flash = pick(/^gemini-[\d.]+-flash$/), lite = pick(/^gemini-[\d.]+-flash-lite$/);
+    if (!flash.length && !lite.length) return GEMINI_MODELS;
+    return [...new Set([...flash.slice(0, 1), ...lite.slice(0, 1), ...flash.slice(1, 3), ...lite.slice(1, 2)])];
+  }
+  /** Gemini-Fehler lesen: Tages- oder Minutengrenze? Steht nur in den Details, nicht in der Meldung */
+  async function geminiError(r) {
+    const body = await r.text().catch(() => ''); let m = 'Fehler ' + r.status;
+    try { m = JSON.parse(body).error.message || m; } catch (_) {}
+    const e = new Error(r.status === 429 ? 'KI-Kontingent erschöpft' : /api key/i.test(m) ? 'Gemini-Schlüssel ungültig' : m);
+    e.status = r.status; e.key = /api key/i.test(m);
+    e.model = !e.key && (r.status === 404 || (r.status === 400 && /model/i.test(m)));
+    if (r.status === 429 || r.status >= 500) {
+      const mm = body.match(/retry in\s*([\d.]+)s/i) || body.match(/"retryDelay":\s*"([\d.]+)s"/);
+      e.wait = mm ? +mm[1] : 12; e.daily = r.status === 429 && (/per ?day/i.test(body) || /limit:\s*0\b/.test(m));
+    }
+    return e;
+  }
   const kind = key => /^gsk_/i.test(String(key).trim()) ? 'groq' : 'gemini';   // Groq-Schlüssel beginnen mit gsk_, alles andere = Gemini
 
   async function groq(key, model, system, user, timeout) {
@@ -17,7 +57,7 @@
     if (!r.ok) {
       let m = 'Fehler ' + r.status; try { m = (await r.json()).error.message || m; } catch (_) {}
       const e = new Error(r.status === 401 ? 'Schlüssel ungültig' : r.status === 429 ? 'Kontingent kurz erschöpft – gleich nochmal' : m);
-      e.model = r.status === 404 || (r.status === 400 && /model/i.test(m)); throw e;
+      e.model = r.status === 404 || (r.status === 400 && /model/i.test(m)); e.status = r.status; throw e;
     }
     const j = await r.json();
     return ((j.choices || [])[0] || {}).message?.content || '';
@@ -27,16 +67,16 @@
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(key).trim() }, signal: AbortSignal.timeout(timeout),
       body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: system + '\n\n' + user }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } }),
     });
-    if (!r.ok) { let m = 'Fehler ' + r.status; try { m = (await r.json()).error.message || m; } catch (_) {} const e = new Error(m); e.model = r.status === 404; throw e; }
+    if (!r.ok) throw await geminiError(r);
     const j = await r.json();
     return (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map(p => p.text || '').join('');
   }
   async function ask(key, system, user, timeout = 12000) {
-    const k = kind(key), list = k === 'groq' ? GROQ_MODELS : GEMINI_MODELS, fn = k === 'groq' ? groq : gemini;
+    const k = kind(key), list = await models(key), fn = k === 'groq' ? groq : gemini;
     let last;
     for (const m of good[k] ? [good[k], ...list.filter(x => x !== good[k])] : list) {
       try { const t = await fn(key, m, system, user, timeout); good[k] = m; return t; }
-      catch (e) { last = e; if (!e.model) throw e; }
+      catch (e) { last = e; if (!e.model && e.status !== 429 && !(e.status >= 500)) throw e; }       // Modell weg oder Grenze erreicht → nächstes
     }
     throw last;
   }
@@ -70,7 +110,6 @@ Straßen im Gebiet: ${names.join('; ') || '(keine Liste)'}`;
 
 
   /* ---------- Video vom Zustellgerät: Bilder → alle Paket-Zeilen ---------- */
-  const GROQ_VISION = ['meta-llama/llama-4-scout-17b-16e-instruct', 'meta-llama/llama-4-maverick-17b-128e-instruct'];
   const VIDEO_RULES = `Die Bilder stammen der Reihe nach aus einem Video vom Bildschirm eines DHL-Zustellgeräts (Scanner). Darauf wird langsam durch die Liste der Sendungen gescrollt; aufeinanderfolgende Bilder überlappen stark.
 Jede Zeile der Liste ist GENAU EIN Paket: links eine große Stopp-Nummer, daneben fett „Straße Hausnummer, Name“, darunter die Sendungsart (z. B. „Paket M“, „DHL Kleinpaket“, „DHL Connect L“).
 Aufgabe: Schreibe ALLE Paket-Zeilen der Liste in der Reihenfolge der Liste auf – jede Zeile genau einmal, auch wenn sie auf mehreren Bildern zu sehen ist.
@@ -139,9 +178,7 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(key).trim() }, signal: AbortSignal.timeout(timeout),
       body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 32000 } }),
     });
-    if (!r.ok) { let m = 'Fehler ' + r.status; try { m = (await r.json()).error.message || m; } catch (_) {} const e = new Error(r.status === 429 ? 'KI-Kontingent kurz erschöpft – gleich nochmal' : m); e.model = r.status === 404 || (r.status === 400 && /model/i.test(m));
-      if (r.status === 429 || r.status >= 500) { const mm = m.match(/retry in\s*([\d.]+)s/i); e.wait = mm ? +mm[1] : 15; e.daily = r.status === 429 && /per ?day/i.test(m); }
-      throw e; }
+    if (!r.ok) throw await geminiError(r);
     const j = await r.json();
     return (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map(p => p.text || '').join('');
   }
@@ -151,12 +188,12 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street
     const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST', signal: AbortSignal.timeout(timeout),
       headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, temperature: 0, max_completion_tokens: 3000, response_format: { type: 'json_object' }, messages: [{ role: 'user', content }] }),
+      body: JSON.stringify({ model, temperature: 0, max_completion_tokens: 3000, ...(/^qwen/.test(model) ? { reasoning_effort: 'none' } : {}), response_format: { type: 'json_object' }, messages: [{ role: 'user', content }] }),
     });
     if (!r.ok) {
       let m = 'Fehler ' + r.status; try { m = (await r.json()).error.message || m; } catch (_) {}
       const e = new Error(r.status === 401 ? 'Groq-Schlüssel ungültig' : r.status === 429 ? 'Groq-Kontingent erschöpft' : r.status === 413 ? 'Bilder zu groß für Groq' : 'Groq: ' + m);
-      e.model = r.status === 404 || (r.status === 400 && /model/i.test(m) && !/image/i.test(m));
+      e.model = r.status === 404 || (r.status === 400 && /model|content must be a string/i.test(m)); e.status = r.status; e.key = r.status === 401;
       if (r.status === 429 || r.status >= 500) {                                  // Groq sagt, wie lange man warten soll
         const ra = +r.headers.get('retry-after'), mm = m.match(/try again in\s*(?:(\d+)m)?\s*([\d.]+)s/i);
         e.wait = ra > 0 ? ra : mm ? (+(mm[1] || 0)) * 60 + +mm[2] : 12;
@@ -168,28 +205,33 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street
     return ((j.choices || [])[0] || {}).message?.content || '';
   }
   async function visionAsk(key, prompt, frames, timeout, onWait) {
-    const k = kind(key), list = k === 'groq' ? GROQ_VISION : GEMINI_MODELS, fn = k === 'groq' ? groqVision : geminiVision, gk = k + 'V';
-    let last;
+    const k = kind(key), list = await models(key, true), fn = k === 'groq' ? groqVision : geminiVision, gk = k + 'V';
+    let last, daily = 0;
     for (const m of good[gk] ? [good[gk], ...list.filter(x => x !== good[gk])] : list) {
+      if (spent[m] === today()) { daily++; continue; }
+      let bad = 0;
       for (let attempt = 0; attempt < 8; attempt++) {
-        try { const t = await fn(key, m, prompt, frames, timeout); good[gk] = m; return parseJson(t); }
+        try { const out = parseJson(await fn(key, m, prompt, frames, timeout)); good[gk] = m; out.model = m; return out; }
         catch (e) {
           last = e;
-          if (e.model) break;
-          if (/Schlüssel|zu groß/.test(e.message) || e.daily) throw e.daily ? new Error('Tageskontingent der KI aufgebraucht – morgen wieder, oder anderen Schlüssel eintragen') : e;
-          if (e.wait) {                                                          // Minuten-Kontingent: abwarten und weiter
-            if (attempt >= 7) throw e;
+          if (e.key || /zu groß/.test(e.message)) throw e;
+          if (e.model) break;                                                    // Modell gibt es nicht (mehr) → nächstes
+          if (e.daily) { spent[m] = today(); daily++; if (good[gk] === m) delete good[gk]; break; }      // Tagesgrenze → nächstes Modell
+          if (e.wait && (e.status === 429 ? attempt < 6 : ++bad < 3)) {          // Minutengrenze: abwarten und weiter
             const sec = Math.min(65, Math.ceil(e.wait) + 1);
             onWait && onWait(sec);
             await new Promise(r => setTimeout(r, sec * 1000));
             continue;
           }
-          if (e instanceof SyntaxError || attempt >= 1) throw attempt >= 1 && e instanceof SyntaxError ? new Error('KI-Antwort unlesbar – nochmal versuchen') : e;
-          await new Promise(r => setTimeout(r, 2000));
+          if (e.wait || ++bad >= 2) break;                                       // überlastet oder unlesbar → nächstes Modell
+          await new Promise(r => setTimeout(r, 1500));
         }
       }
     }
-    throw last;
+    if (daily && (!last || last.daily || last.model)) throw new Error('Tagesgrenze der kostenlosen KI erreicht – morgen geht es wieder');
+    if (last instanceof SyntaxError) throw new Error('KI-Antwort unlesbar – nochmal versuchen');
+    if (last && last.model) throw new Error(k === 'groq' ? 'Groq kann gerade keine Bilder lesen – bitte Gemini-Schlüssel eintragen' : 'Kein passendes KI-Modell gefunden');
+    throw last && /Failed to fetch|network|timed? ?out|aborted/i.test(last.message) ? new Error('Keine Verbindung zur KI – Internet prüfen') : last;
   }
 
   /** frames: JPEG-Daten-URLs in Video-Reihenfolge → { total, rows } */
@@ -199,8 +241,8 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street
     if (groq && frames.length > 40) { const st = frames.length / 40; frames = Array.from({ length: 40 }, (_, i) => frames[Math.floor(i * st)]); }
     const seen = new Set(), names = [];
     if (!groq) for (const s of streets || []) { if (seen.has(s.n)) continue; seen.add(s.n); names.push(s.n); if (names.length >= 500) break; }
-    const prompt = VIDEO_RULES + (names.length ? `\nStraßennamen wenn möglich genau so schreiben wie in dieser Liste: ${names.join('; ')}` : '');
-    const size = groq ? 5 : 24, overlap = groq ? 1 : 2;          // Groq: höchstens 5 Bilder je Anfrage
+    const prompt = VIDEO_RULES + (names.length ? `\nWichtig: Schreibe jede Straße so ab, wie sie im Bild steht. Diese Liste bekannter Straßen dient nur als Hilfe bei schlecht lesbaren Buchstaben. Steht im Bild eine andere Straße, bleibt es bei der aus dem Bild: ${names.join('; ')}` : '');
+    const size = groq ? 5 : 32, overlap = groq ? 1 : 2;          // Groq: höchstens 5 Bilder je Anfrage
     const chunks = [];
     for (let i = 0; i < frames.length; i += size - overlap) { chunks.push(frames.slice(i, i + size)); if (i + size >= frames.length) break; }
     const res = new Array(chunks.length); let done = 0, next = 0;
@@ -212,13 +254,13 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer,"street
       }
     };
     await Promise.all(Array.from({ length: Math.min(groq ? 1 : 4, chunks.length) }, worker));     // Groq nacheinander
-    let rows = [], total = null;
+    let rows = [], total = null; const model = (res.find(r => r && r.model) || {}).model || '';
     for (const r of res) {
       const rs = (r.rows || []).filter(x => x && x.street && x.number != null && String(x.number).trim());
       rows = join(rows, rs);
       if (+r.total > 0) total = Math.max(total || 0, +r.total);
     }
-    return { total, rows };
+    return { total, rows, model };
   }
 
   window.AI = { parse, test, video, join, gaps, _merge: mergeRows };

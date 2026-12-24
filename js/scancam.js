@@ -1,10 +1,10 @@
 /* Kamera zum Abfilmen der Paketliste: Vorschau → begin() → Aufnahme → stop().
    Statt einer Videodatei entstehen gleich scharfe Einzelbilder. Alle ~120 ms wird ein kleines Graubild verglichen: Wie weit ist die Liste gewandert? Ist das Bild scharf?
-   Ein Bild wird behalten, sobald die Liste etwa ein Viertel des Rahmens weiter ist – so überlappen alle Bilder. */
+   Ein Bild wird behalten, sobald die Liste gut ein Drittel des Rahmens weiter ist – so überlappen alle Bilder. */
 (function () {
   const W = 96, H = 144;                         // kleines Graubild des Rahmens
   const FAST = .6, SLOW = .05;                   // Tempo in Rahmenhöhen pro Sekunde
-  const STEP = .25, MAXSTEP = .5;                // neues Bild spätestens nach so viel Weg
+  const STEP = .38, MAXSTEP = .55;                // neues Bild spätestens nach so viel Weg
 
   /** Wie weit ist das Bild gewandert? Vergleicht den mittleren Bereich (Kopf- und Fußzeile des Geräts stehen still).
       dy > 0: Liste ist nach oben gewandert (= nach unten gescrollt). ok = false: nicht wiederzuerkennen (zu schnell oder verwackelt) */

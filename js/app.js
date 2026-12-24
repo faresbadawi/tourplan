@@ -2014,7 +2014,7 @@
   const textKey = () => settings.aiKey || settings.geminiKey || '';
   const videoKey = () => settings.geminiKey || settings.aiKey || '';
   const Vid = {
-    run: 0, parts: [], PART: 20, OVER: 2,
+    run: 0, parts: [], PART: 30, OVER: 2,
     open() {
       if (!$('#quick').hidden) closeQuick();
       if (this.parts.length) this.refresh(); else this.show('start');       // angefangene Aufnahme bleibt erhalten
@@ -2145,7 +2145,7 @@
     },
     camDone() { this.camStop(); if (this.parts.length) this.refresh(); else { this.show('start'); toast('Video war zu kurz – bitte nochmal', 3000); } },
     /* ----- Ergebnis ----- */
-    merged() { const ok = this.parts.filter(p => p.st === 'ok'); return { rows: ok.reduce((a, p) => AI.join(a, p.res.rows), []), total: ok.reduce((a, p) => Math.max(a, p.res.total || 0), 0) || null }; },
+    merged() { const ok = this.parts.filter(p => p.st === 'ok'); return { rows: ok.reduce((a, p) => AI.join(a, p.res.rows), []), total: ok.reduce((a, p) => Math.max(a, p.res.total || 0), 0) || null, model: [...new Set(ok.map(p => p.res.model).filter(Boolean))].join(', ') }; },
     refresh() {
       if (this.cam) return;
       if (this.cutting || !this.parts.length) return;
@@ -2183,7 +2183,8 @@
         ${ok === true ? `<p class="vs-ok">${ICON.check}<span>Stimmt mit dem Scanner überein (${res.total} Pakete)</span></p>`
           : ok === false ? `<p class="vs-warn">${ICON.warn}<span>${pk < res.total ? `Es fehlen <b>${res.total - pk}</b> Pakete. Nur den fehlenden Teil nachfilmen, die App fügt ihn ein.` : `Scanner zeigt <b>${res.total}</b> Pakete, gefunden ${pk} – bitte kurz prüfen.`}</span></p>`
           : open.length || bad.length || res.total ? '' : `<p class="vs-note"><span>Gesamtzahl war nicht zu sehen – bitte mit dem Scanner vergleichen</span></p>`}
-        ${miss && !open.length ? `<p class="vs-note"><span>Nicht gesehen: Stopp <b>${miss}</b></span></p>` : ''}`;
+        ${miss && !open.length ? `<p class="vs-note"><span>Nicht gesehen: Stopp <b>${miss}</b></span></p>` : ''}
+        ${res.model ? `<p class="tiny">Gelesen mit ${esc(res.model)}</p>` : ''}`;
       $('#vid-more').hidden = ok === true || !!open.length;
       $('#vid-add').disabled = !lines.length;
       $('#vid-add').textContent = open.length || bad.length ? 'Schon übernehmen' : 'Übernehmen';
