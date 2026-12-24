@@ -1010,11 +1010,13 @@
     cam(ms, turnOnly) {
       const gl = Map_.map && Map_.map.gl, q = this.show || this.pos;
       if (!gl || !q || !this.following() || Map_.peeking || Map_.playing || Map_.touching || Date.now() < this.holdT) return;
-      const h = this.headOn() ? this.dir() : null;
+      let h = this.headOn() ? this.dir() : null;
+      // Kleine Abweichungen ignorieren: zu Fuß wackelt das Handy in der Hand, beim Fahren ist die Richtung stabiler
+      const still = h != null && Math.abs(((h - gl.getBearing() + 540) % 360) - 180) < (this.driving() ? 6 : 15);
       if (turnOnly) {
-        if (h == null || Map_.map.openPop || Date.now() - (this.camT || 0) < 200) return;
-        if (Math.abs(((h - gl.getBearing() + 540) % 360) - 180) < 3) return;           // Zittern des Kompasses ignorieren
+        if (h == null || Map_.map.openPop || Date.now() - (this.camT || 0) < 600 || still) return;
       }
+      if (still) h = null;                       // nur mitlaufen, nicht drehen
       this.camT = Date.now();
       gl.easeTo({ center: [q.lon, q.lat], ...(h == null ? {} : { bearing: h }), duration: ms, padding: Map_.map.pad(), essential: true });
     },
@@ -1035,7 +1037,11 @@
         else if (e.absolute && typeof e.alpha === 'number') h = 360 - e.alpha;                // Android
         if (h == null || (this.pos && this.pos.speed > 2.5) || (settings.headUp ? this.driving() : this.moveT && Date.now() - this.moveT < 90000)) return;   // in Fahrt und kurz danach zählt die Fahrtrichtung, nicht der Kompass
         h = (h + ((screen.orientation && screen.orientation.angle) || 0)) % 360;
-        this.heading = h; this.rotate(); this.cam(250, true);
+        // Kompass glätten (träge, etwa eine halbe Sekunde); nach einer Pause sofort übernehmen
+        const now = Date.now(), dt = now - (this.oriT || 0); this.oriT = now;
+        const old = this.heading;
+        if (old != null && dt < 2000) h = (old + (((h - old + 540) % 360) - 180) * (1 - Math.exp(-dt / 500)) + 360) % 360;
+        this.heading = h; this.rotate(); this.cam(700, true);
       };
       addEventListener('ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation', onOri, true);
     },
@@ -1059,7 +1065,9 @@
           if (d >= 8) {
             const r = Math.PI / 180, y = Math.sin((c.longitude - lf.lon) * r) * Math.cos(c.latitude * r);
             const x = Math.cos(lf.lat * r) * Math.sin(c.latitude * r) - Math.sin(lf.lat * r) * Math.cos(c.latitude * r) * Math.cos((c.longitude - lf.lon) * r);
-            this.heading = (Math.atan2(y, x) / r + 360) % 360; this.moveT = now;
+            // zu Fuß mit Blickrichtung zählt nur der Kompass – sonst springt die Karte zwischen beiden hin und her
+            if (!(settings.headUp && !this.driving() && now - (this.oriT || 0) < 2000)) this.heading = (Math.atan2(y, x) / r + 360) % 360;
+            this.moveT = now;
             if (c.speed != null && c.speed < 2.2 && this.driveT && now - this.driveT > 10000) this.driveT = 0;      // ausgestiegen und zu Fuß unterwegs → Kompass zählt wieder
             this.lastFix = { lat: c.latitude, lon: c.longitude };
           }
