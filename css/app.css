@@ -1680,3 +1680,10 @@ button, a, input, textarea, select, label { touch-action: manipulation; }
 .map-fab.fpoi.near::after { content: "!"; position: absolute; top: -4px; right: -4px; width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; border: 2px solid #fff; background: #E5322D; color: #fff; display: grid; place-items: center; font: 800 12px/1 var(--sans); }
 .poi-switch { margin: 0 0 14px; }
 .poi small.poi-near { color: var(--accent); font-weight: 700; }
+
+/* Bildschirm anlassen: links unter den Paketstellen */
+.map-fab.awake { display: none; left: 12px; }
+.map-wrap.full .map-fab.awake { display: grid; top: calc(188px + env(safe-area-inset-top)); }
+.map-fab.awake svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.map-fab.awake.on { background: #FFC400; color: #1B1300; border-color: transparent; }
+.map-fab.awake.on svg circle { fill: currentColor; }

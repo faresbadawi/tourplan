@@ -890,6 +890,35 @@
   $('#map-compass').onclick = () => { Me.setHeadUp(false); const gl = Map_.map && Map_.map.gl; if (gl) gl.easeTo({ bearing: 0, pitch: 0, duration: 500 }); };
   addEventListener('online', () => Map_.setTiles()); addEventListener('offline', () => Map_.setTiles());
   $('#map-zoom').onclick = () => Map_.toggleZoom();
+  /* ---------- Bildschirm anlassen (Screen Wake Lock) ----------
+     Gilt, solange Tourplan sichtbar ist. Der Browser gibt die Sperre beim Wechseln der App frei → beim Zurückkommen neu holen. */
+  const Awake = {
+    lock: null, busy: false,
+    btn() { const b = $('#map-awake'), on = !!this.lock; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); },
+    async sync() {
+      if (!settings.awake) { const l = this.lock; this.lock = null; this.btn(); if (l) await l.release().catch(() => {}); return true; }
+      if (this.lock || this.busy || !navigator.wakeLock || document.visibilityState !== 'visible') return !!this.lock;
+      this.busy = true;
+      try {
+        const l = await navigator.wakeLock.request('screen');
+        l.addEventListener('release', () => { if (this.lock === l) { this.lock = null; this.btn(); } });
+        if (settings.awake && !l.released) this.lock = l; else l.release().catch(() => {});
+      } catch (_) {}
+      this.busy = false; this.btn();
+      return !!this.lock;
+    },
+    async toggle() {
+      if (!navigator.wakeLock) return toast('Dieser Browser kann den Bildschirm nicht anlassen', 3500);
+      settings.awake = !this.lock; persist();
+      const ok = await this.sync();
+      toast(!settings.awake ? 'Bildschirm geht wieder normal aus' : ok ? 'Bildschirm bleibt an, solange Tourplan offen ist' : 'Bildschirm lässt sich gerade nicht anlassen – Energiesparmodus ausschalten und nochmal tippen', settings.awake && !ok ? 4500 : 2800);
+    },
+  };
+  $('#map-awake').onclick = () => Awake.toggle();
+  document.addEventListener('visibilitychange', () => Awake.sync());
+  // Manche Browser erlauben es erst nach einer Berührung → dann nachholen
+  document.addEventListener('click', e => { if (settings.awake && !Awake.lock && !e.target.closest('#map-awake')) Awake.sync(); });
+  Awake.sync();
   $('#map-headup').onclick = () => {
     if (settings.headUp) { Me.setHeadUp(false); Map_.map && Map_.map.gl.easeTo({ bearing: 0, duration: 500 }); toast('Karte zeigt wieder nach Norden'); return; }
     Me.setHeadUp(true); settings.meOff = false; persist(); Me.start(true);

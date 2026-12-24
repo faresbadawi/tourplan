@@ -240,3 +240,4 @@ Lokal starten: `python3 -m http.server 8931` und http://127.0.0.1:8931 öffnen. 
 - Rechte Knopfspalte neu geordnet: 3D, Plus und Minus weiter oben, Standort kleiner, darunter der Dreh-Knopf.
 - Paketstellen: statt der breiten Meldung ein kleiner Knopf links unter der Stopp-Liste. Ein Ausrufezeichen zeigt, dass eine höchstens 500 m entfernt ist; Antippen öffnet die Liste, dort lassen sich die Paketstellen auch aus- und einschalten.
 - Drehen in Blickrichtung ruhiger: Kompass geglättet, kleine Bewegungen (unter 15°, beim Fahren unter 6°) drehen die Karte nicht mehr.
+- Knopf „Bildschirm anlassen“ (Sonne) links auf der großen Karte: Der Bildschirm geht nicht aus, solange Tourplan offen ist. Die Wahl bleibt gespeichert.
