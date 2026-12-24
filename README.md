@@ -233,3 +233,7 @@ Lokal starten: `python3 -m http.server 8931` und http://127.0.0.1:8931 öffnen. 
 - Standort folgen bleibt an, bis du es selbst ausschaltest. Verschiebst du die Karte, pausiert das Folgen nur kurz (8 s).
 - Ladebereiche (A, B, C) sind standardmäßig aus und lassen sich in den Einstellungen einschalten.
 - Connector: Jeder Nutzer hat seine eigene Straßenliste (`…/<geheim>/<kennung>/mcp`), gespeichert in einem Durable Object. Neue Werkzeuge sind `strassenliste_speichern` und `strassenliste_anzeigen`. Zu jeder Adresse wird der Bezirk passend zur Hausnummer angezeigt.
+
+### Version 31
+- Blasen auf der Karte: groß steht jetzt die Paketzahl, im kleinen Schild oben links die Stopp-Nummer.
+- Neuer Knopf neben dem Standort: Die Karte dreht sich mit dir, vorwärts ist immer oben. Beim Fahren zählt die Fahrtrichtung, zu Fuß der Kompass. Nochmal antippen (oder Kompass antippen) = wieder nach Norden.

@@ -1222,9 +1222,9 @@ button.vbtn { background: var(--surface-2); color: var(--text); }
 .pin { position: relative; }
 .pin .pz { position: absolute; top: -9px; right: -11px; min-width: 17px; height: 17px; padding: 0 3px; border-radius: 6px; display: grid; place-items: center;
   font: 800 11px/1 var(--sans); font-style: normal; color: #fff; background: var(--zc); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
-.pin .ppk { position: absolute; top: -9px; left: -11px; min-width: 17px; height: 17px; padding: 0 3px; border-radius: 6px; display: grid; place-items: center;
+.pin .pnr { position: absolute; top: -9px; left: -11px; min-width: 17px; height: 17px; padding: 0 3px; border-radius: 6px; display: grid; place-items: center;
   font: 800 10px/1 var(--sans); font-style: normal; color: var(--text); background: var(--surface); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
-.pin.current .pz, .pin.current .ppk { transform: scale(.85); }
+.pin.current .pz, .pin.current .pnr { transform: scale(.85); }
 .map-bar .mb-zone { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
   background: var(--zc); border: 2.5px solid #fff; color: #fff; font-size: 17px; font-weight: 800; line-height: 1; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
 .pp-pk .pp-zone { margin-left: auto; padding: 6px 10px; border-radius: 10px; background: var(--zc); color: #fff; font-weight: 800; font-size: 15px; }
@@ -1287,8 +1287,8 @@ body.map-full .map-wrap.full .leaflet-bottom { bottom: calc(182px + env(safe-are
 .mb-hn { flex: none; margin-left: 2px; padding: 4px 8px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .mb-walk { display: inline-flex; align-items: center; width: fit-content; padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, var(--ok) 16%, var(--surface)); color: var(--ok); font-size: 11px; font-weight: 700; }
 .map-bar .mb-info .mb-walk { display: inline-flex; }
-.pin .ppk, .pin .pz { top: -14px; min-width: 15px; height: 15px; padding: 0 2px; border-radius: 5px; font-size: 9px; }
-.pin .ppk { left: -8px; }
+.pin .pnr, .pin .pz { top: -14px; min-width: 15px; height: 15px; padding: 0 2px; border-radius: 5px; font-size: 9px; }
+.pin .pnr { left: -8px; }
 .pin .pz { right: -8px; }
 
 /* ===== Version 22: MapLibre-Karte (3D), Nadeln über der Adresse, Vollbild-Leiste dunkel mit weißer Straße ===== */
@@ -1387,14 +1387,14 @@ body.map-full .map-wrap.full .maplibregl-ctrl-bottom-left { bottom: calc(196px +
 .gl-mk .pin-side.current .pin-dot { width: 12px; height: 12px; left: -1px; bottom: -1px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent), 0 1px 4px rgba(0,0,0,.45); }
 .gl-mk .pin-side.done { opacity: .8; }
 /* Paketzahl unten rechts in der Blase, Bereich oben rechts – nichts ragt mehr nach links */
-.gl-mk .pin .ppk { top: auto; left: auto; bottom: -7px; right: -9px; min-width: 16px; height: 16px; font-size: 9.5px; border-radius: 6px; }
+.gl-mk .pin .pnr { top: auto; left: auto; bottom: -7px; right: -9px; min-width: 16px; height: 16px; font-size: 9.5px; border-radius: 6px; }
 .gl-mk .pin .pz { top: -8px; right: -9px; }
-.gl-mk .pin.current .ppk, .gl-mk .pin.current .pz { transform: none; }
+.gl-mk .pin.current .pnr, .gl-mk .pin.current .pz { transform: none; }
 
 /* Version 25: Blase mit Paketzahl oben links und Bereich oben rechts – gleiche Bereichs-Marke unten in der Leiste */
-.gl-mk .pin .ppk, .gl-mk .pin .pz { position: absolute; top: -10px; bottom: auto; min-width: 19px; height: 19px; padding: 0 4px; box-sizing: border-box;
+.gl-mk .pin .pnr, .gl-mk .pin .pz { position: absolute; top: -10px; bottom: auto; min-width: 19px; height: 19px; padding: 0 4px; box-sizing: border-box;
   border-radius: 7px; border: 2px solid #fff; display: grid; place-items: center; font: 800 10.5px/1 var(--sans); font-style: normal; box-shadow: 0 1px 4px rgba(0,0,0,.35); transform: none; }
-.gl-mk .pin .ppk { left: -11px; right: auto; background: #fff; color: #0D1728; border-color: #0D1728; }
+.gl-mk .pin .pnr { left: -11px; right: auto; background: #fff; color: #0D1728; border-color: #0D1728; }
 .gl-mk .pin .pz { right: -11px; left: auto; background: var(--zc); color: #fff; }
 .gl-mk .pin-side { width: 58px; height: 54px; }
 .gl-mk .pin-side .pin { left: 16px; bottom: 13px; }
@@ -1477,8 +1477,6 @@ button, a, input, textarea, select, label { touch-action: manipulation; }
 .route li.done.open .row-main, .route li.done .tray { opacity: 1; filter: none; }
 .route li.skipped .row-main { opacity: .6; }
 
-/* Blase ohne Ladebereich: Paketzahl größer */
-.gl-mk .pin.nozone .ppk { min-width: 24px; height: 24px; top: -13px; left: -13px; font-size: 14px; border-radius: 8px; padding: 0 5px; }
 
 /* Fenster am Punkt: breit statt hoch, Straße klein */
 .pq-popup .maplibregl-popup-content { width: auto !important; max-width: min(420px, calc(100vw - 20px)); padding: 6px; }
@@ -1648,3 +1646,20 @@ button, a, input, textarea, select, label { touch-action: manipulation; }
 .vid-sum .vs-warn { color: #C2410C; font-weight: 600; }
 .vid-sum .vs-note { color: var(--muted); }
 #vid-lines { width: 100%; box-sizing: border-box; font: 15px/1.5 var(--sans); }
+
+/* Blase: Paketzahl groß, Stopp-Nummer im kleinen Schild oben links */
+.gl-mk .pin .pnum { font: 800 18px/1 var(--sans); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.gl-mk .pin:not(.depot):not(.dot) { width: auto; min-width: 36px; height: 36px; padding: 0 4px; box-sizing: border-box; }
+.gl-mk .pin .pnr { top: -16px; left: -15px; }
+
+/* Karte in Blickrichtung drehen: links neben dem Standort-Knopf */
+.map-fab.headup { display: none; }
+.map-fab.headup svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; }
+.map-fab.headup.on { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; border-color: transparent; }
+.map-fab.headup.on svg { fill: currentColor; }
+.map-wrap.full .map-fab.headup { display: grid; bottom: calc(200px + env(safe-area-inset-bottom)); right: 74px; width: 56px; height: 56px; }
+@media (min-width: 960px) {
+  .map-wrap:not(.full) .map-fab.headup { display: grid; bottom: 12px; right: 66px; }
+  .map-wrap.full .map-fab.headup { bottom: calc(16px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 959px) { .map-wrap.full .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib { margin-right: 136px; } }   /* Kartennachweis nicht unter den Knöpfen */

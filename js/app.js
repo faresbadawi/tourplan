@@ -552,6 +552,10 @@
       this.map.gl.on('rotate', () => { Me.rotate(); this.compassDraw(); }); this.map.gl.on('pitch', () => this.compassDraw());
       this.map.gl.on('pitchend', () => this.sync3d()); this.map.gl.on('rotateend', () => this.sync3d());
       this.map.gl.on('click', () => this.map.closePopup());
+      // Finger auf der Karte: Blickrichtung greift nicht ein (sonst bricht sie Zoomen und Schieben ab)
+      const touch = e => { this.touching = e.originalEvent && e.originalEvent.touches ? e.originalEvent.touches.length : 0; if (!this.touching) Me.hold(400); };
+      ['touchstart', 'touchend', 'touchcancel'].forEach(k => this.map.gl.on(k, touch));
+      this.map.gl.on('wheel', () => Me.hold(400));
       this.tileErr = 0;
       this.map.gl.on('error', e => {
         // Eine ungültige Ebene darf nie die ganze Karte leer lassen → diese Ebene weglassen und Stil neu setzen
@@ -569,8 +573,10 @@
     /** 3D-Knopf: Karte neigen (Gebäude in 3D) oder wieder flach und nach Norden */
     toggle3d() {
       const gl = this.map && this.map.gl; if (!gl) return;
-      const tilted = gl.getPitch() > 5 || Math.abs(gl.getBearing()) > 2;
-      gl.easeTo(tilted ? { pitch: 0, bearing: 0, duration: 600 } : { pitch: 60, zoom: Math.max(gl.getZoom(), 16.5), duration: 700 });
+      const head = Me.headOn();                      // Blickrichtung an: nur neigen, nicht nach Norden drehen
+      const tilted = gl.getPitch() > 5 || (!head && Math.abs(gl.getBearing()) > 2);
+      Me.hold(750);
+      gl.easeTo(tilted ? { pitch: 0, bearing: head ? gl.getBearing() : 0, duration: 600 } : { pitch: 60, zoom: Math.max(gl.getZoom(), 16.5), duration: 700 });
       if (!tilted) toast('3D: mit zwei Fingern hoch/runter wischen = neigen, drehen = drehen', 3200);
     },
     compassDraw() {
@@ -624,9 +630,10 @@
           const st0 = route.done[id] === 'skip' ? 'skip' : route.done[id] ? 'done' : 'open';
           const pq = s.poi ? null : Geo.parseQuery(s.query);
           const pStreet = s.poi ? street : (pq.street || street), pHn = pq && pq.housenumber ? pq.housenumber : '';
-          const badges = `<i class="ppk" title="${pk} Paket${pk === 1 ? '' : 'e'}">${pk}</i>${zi != null ? `<i class="pz" style="--zc:${ZONE_COLORS[zi]}" title="Bereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</i>` : ''}`;
+          // Groß in der Blase: Paketzahl · kleines Schild oben links: Stopp-Nummer
+          const badges = `<i class="pnr" title="Stopp ${i + 1}">${i + 1}</i>${zi != null ? `<i class="pz" style="--zc:${ZONE_COLORS[zi]}" title="Bereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</i>` : ''}`;
           // Fenster am Punkt: breit statt hoch – links Straße klein, rechts Pakete und Knöpfe; erledigte lassen sich wieder öffnen
-          const mk = this.pin(s, i + 1 + badges, cls + (zi == null ? ' nozone' : '')).bindPopup(`<div class="pq pq-two ${st0}">
+          const mk = this.pin(s, `<span class="pnum">${pk}</span>` + badges, cls + (zi == null ? ' nozone' : '')).bindPopup(`<div class="pq pq-two ${st0}">
             <div class="pq-top"><span class="pq-pk" title="${pk} Paket${pk === 1 ? '' : 'e'}">${ICON.box}<b>${pk}</b></span><span class="pq-txt"><b>${esc(pStreet)}${pHn ? ` <em>${esc(pHn)}</em>` : ''}</b></span>${zi != null ? `<span class="pq-zone" style="--zc:${ZONE_COLORS[zi]}" title="Bereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</span>` : ''}</div>
             <div class="pq-bot">${st0 === 'open'
               ? `<button type="button" class="pq-b ok" data-pin-done="${id}" aria-label="Erledigt">${ICON.check}</button><button type="button" class="pq-b skip" data-pin-skip="${id}" aria-label="Überspringen">${ICON.skip}</button>`
@@ -809,7 +816,7 @@
       await wait(1250); if (this.peeking !== tok) return;
       const pin = this.pinEls[s.id]; if (pin) { pin.classList.remove('flash'); void pin.offsetWidth; pin.classList.add('flash'); }
       await wait(1600); if (this.peeking !== tok) return;
-      this.peeking = 0;
+      this.peeking = 0; Me.hold(1150);
       if (follow && Me.following()) { const q = Me.show || Me.pos; this.map.flyTo([q.lat, q.lon], Math.max(z0, 17), { duration: 1.1 }); }
       else if (!me || this.zoomOn()) this.map.flyTo([s.lat, s.lon], 17, { duration: 1.1 });
     },
@@ -874,14 +881,19 @@
   $('#map-close').onclick = () => Map_.setFull(false);
   $('#map-layers').onclick = openLayerSheet;
   $('#map-3d').onclick = () => Map_.toggle3d();
-  $('#map-zin').onclick = () => Map_.map && Map_.map.gl.zoomIn({ duration: 250 });
-  $('#map-zout').onclick = () => Map_.map && Map_.map.gl.zoomOut({ duration: 250 });
-  $('#map-compass').onclick = () => { const gl = Map_.map && Map_.map.gl; if (gl) gl.easeTo({ bearing: 0, pitch: 0, duration: 500 }); };
+  $('#map-zin').onclick = () => Map_.map && Me.hold(300) && Map_.map.gl.zoomIn({ duration: 250 });
+  $('#map-zout').onclick = () => Map_.map && Me.hold(300) && Map_.map.gl.zoomOut({ duration: 250 });
+  $('#map-compass').onclick = () => { Me.setHeadUp(false); const gl = Map_.map && Map_.map.gl; if (gl) gl.easeTo({ bearing: 0, pitch: 0, duration: 500 }); };
   addEventListener('online', () => Map_.setTiles()); addEventListener('offline', () => Map_.setTiles());
   $('#map-zoom').onclick = () => Map_.toggleZoom();
+  $('#map-headup').onclick = () => {
+    if (settings.headUp) { Me.setHeadUp(false); Map_.map && Map_.map.gl.easeTo({ bearing: 0, duration: 500 }); toast('Karte zeigt wieder nach Norden'); return; }
+    Me.setHeadUp(true); settings.meOff = false; persist(); Me.start(true);
+    toast('Karte dreht sich mit dir – vorwärts ist immer oben', 2800);
+  };
   $('#map-locate').onclick = () => {
     if (Me.follow && Me.paused) { clearTimeout(Me.resumeT); Me.resume(); return; }                    // verschoben → sofort zurück zu dir
-    if (Me.follow) { Me.stop(); settings.meOff = true; settings.follow = false; persist(); toast('Standort ausgeschaltet – antippen zum Einschalten'); }      // nur Antippen schaltet aus
+    if (Me.follow) { if (settings.headUp) { Me.setHeadUp(false); Map_.map.gl.easeTo({ bearing: 0, duration: 500 }); } Me.stop(); settings.meOff = true; settings.follow = false; persist(); toast('Standort ausgeschaltet – antippen zum Einschalten'); }      // nur Antippen schaltet aus
     else { settings.meOff = false; persist(); Me.start(true); toast('Karte folgt dir – nochmal tippen zum Ausschalten', 2800); }
   };
 
@@ -958,7 +970,7 @@
     sync() {
       if (!Map_.map) return;
       if (!this.on() || !Me.pos) { if (this.obj) this.obj.hide(); return; }
-      this.ensure().then(o => { if (o && Me.pos && this.on()) { const q = Me.show || Me.pos; o.update(q.lat, q.lon, Me.roadHeading != null && Me.show && Me.show.snapped ? Me.roadHeading : Me.heading); } });
+      this.ensure().then(o => { if (o && Me.pos && this.on()) { const q = Me.show || Me.pos; o.update(q.lat, q.lon, Me.dir()); } });
     },
     restyle() { if (this.obj) this.obj.add(); },
   };
@@ -974,32 +986,59 @@
       const el = this.marker && this.marker.getElement(); if (!el) return;
       const b = Map_.map ? Map_.map.gl.getBearing() : 0;
       Van.sync();
-      const hd = this.show && this.show.snapped && this.roadHeading != null && this.heading != null ? this.roadHeading : this.heading;
+      const hd = this.dir();
       const r = el.querySelector('.me-rot'); if (r) r.style.transform = `rotate(${(hd || 0) - b}deg)`;
       el.firstElementChild.classList.toggle('no-heading', this.heading == null);
     },
+    /** Fährst du gerade (oder stehst nur kurz, z. B. an der Ampel)? Dann zählt die Fahrtrichtung, nicht der Kompass. */
+    driving() { return !!this.driveT && Date.now() - this.driveT < 90000; },
+    /** Richtung für Pfeil und Karte: beim Fahren entlang der Straße, mit eingeschalteter Blickrichtung zu Fuß genau dorthin, wohin du dich drehst */
+    dir() {
+      const road = this.show && this.show.snapped && this.roadHeading != null && this.heading != null;
+      return road && (!settings.headUp || this.driving()) ? this.roadHeading : this.heading;
+    },
+    /* Karte in Blickrichtung drehen: „vorwärts“ ist immer oben. Nur in der großen Karte, die kleine bleibt genordet. */
+    headOn() { return !!settings.headUp && (Map_.full || wide()); },
+    holdT: 0,
+    hold(ms) { return this.holdT = Math.max(this.holdT, Date.now() + ms); },          // laufende Kamerafahrt nicht unterbrechen
+    setHeadUp(on) { settings.headUp = on; persist(); this.btn(); this.rotate(); },
+    /** Karte auf dich zentrieren und (falls eingeschaltet) in deine Richtung drehen */
+    cam(ms, turnOnly) {
+      const gl = Map_.map && Map_.map.gl, q = this.show || this.pos;
+      if (!gl || !q || !this.following() || Map_.peeking || Map_.playing || Map_.touching || Date.now() < this.holdT) return;
+      const h = this.headOn() ? this.dir() : null;
+      if (turnOnly) {
+        if (h == null || Map_.map.openPop || Date.now() - (this.camT || 0) < 200) return;
+        if (Math.abs(((h - gl.getBearing() + 540) % 360) - 180) < 3) return;           // Zittern des Kompasses ignorieren
+      }
+      this.camT = Date.now();
+      gl.easeTo({ center: [q.lon, q.lat], ...(h == null ? {} : { bearing: h }), duration: ms, padding: Map_.map.pad(), essential: true });
+    },
     async compass(fromClick) {
-      if (this.compassOn) return;
+      const ask = fromClick && !this.compassAsked && window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function';   // iPhone/iPad: Erlaubnis nur nach Antippen möglich
+      if (this.compassOn && !ask) return;
       try {
         if (fromClick && window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') {
           if (await DeviceOrientationEvent.requestPermission() !== 'granted') return;
+          this.compassAsked = true;
         }
       } catch (_) { return; }
+      if (this.compassOn) return;
       this.compassOn = true;
       const onOri = e => {
         let h = null;
         if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;          // iPhone/iPad
         else if (e.absolute && typeof e.alpha === 'number') h = 360 - e.alpha;                // Android
-        if (h == null || (this.pos && this.pos.speed > 2.5) || (this.moveT && Date.now() - this.moveT < 90000)) return;   // in Fahrt und kurz danach zählt die Fahrtrichtung, nicht der Kompass
+        if (h == null || (this.pos && this.pos.speed > 2.5) || (settings.headUp ? this.driving() : this.moveT && Date.now() - this.moveT < 90000)) return;   // in Fahrt und kurz danach zählt die Fahrtrichtung, nicht der Kompass
         h = (h + ((screen.orientation && screen.orientation.angle) || 0)) % 360;
-        this.heading = h; this.rotate();
+        this.heading = h; this.rotate(); this.cam(250, true);
       };
       addEventListener('ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation', onOri, true);
     },
     start(fromClick) {
       const m = Map_.ensure(); if (!m) return;
       this.follow = settings.follow !== false;
-      if (fromClick) { this.compass(true); this.follow = true; settings.follow = true; persist(); this.paused = 0; const q = this.show || this.pos; if (q) m.flyTo([q.lat, q.lon], Math.max(m.getZoom(), 17), { duration: .6 }); }
+      if (fromClick) { this.compass(true); this.follow = true; settings.follow = true; persist(); this.paused = 0; const q = this.show || this.pos; if (q) { this.hold(650); m.flyTo([q.lat, q.lon], Math.max(m.getZoom(), 17), { duration: .6 }); setTimeout(() => this.cam(400), 700); } }
       this.btn();
       if (this.watchId != null) return;
       if (!navigator.geolocation) return toast('Standort wird hier nicht unterstützt');
@@ -1009,14 +1048,16 @@
         // Fahrtrichtung: GPS-Richtung beim Fahren, sonst aus der Bewegung (≥ 8 m seit dem letzten Punkt).
         // Danach hält das Fahrzeug seine Richtung – der Kompass im Auto (Metall, Halterung) dreht es sonst oft verkehrt herum.
         const now = Date.now();
-        if (c.heading != null && !isNaN(c.heading) && (c.speed || 0) > 2.5) { this.heading = c.heading; this.moveT = now; this.lastFix = { lat: c.latitude, lon: c.longitude }; }
+        if (c.heading != null && !isNaN(c.heading) && (c.speed || 0) > 2.5) { this.heading = c.heading; this.moveT = this.driveT = now; this.lastFix = { lat: c.latitude, lon: c.longitude }; }
         else if (!this.lastFix) this.lastFix = { lat: c.latitude, lon: c.longitude };
         else if ((c.accuracy || 99) <= 30) {
           const lf = this.lastFix, d = Geo.haversine(lf.lat, lf.lon, c.latitude, c.longitude);
           if (d >= 8) {
             const r = Math.PI / 180, y = Math.sin((c.longitude - lf.lon) * r) * Math.cos(c.latitude * r);
             const x = Math.cos(lf.lat * r) * Math.sin(c.latitude * r) - Math.sin(lf.lat * r) * Math.cos(c.latitude * r) * Math.cos((c.longitude - lf.lon) * r);
-            this.heading = (Math.atan2(y, x) / r + 360) % 360; this.moveT = now; this.lastFix = { lat: c.latitude, lon: c.longitude };
+            this.heading = (Math.atan2(y, x) / r + 360) % 360; this.moveT = now;
+            if (c.speed != null && c.speed < 2.2 && this.driveT && now - this.driveT > 10000) this.driveT = 0;      // ausgestiegen und zu Fuß unterwegs → Kompass zählt wieder
+            this.lastFix = { lat: c.latitude, lon: c.longitude };
           }
         }
         this.show = snapRoad(this.pos, this.heading);            // angezeigt wird der Punkt auf der Straße (nie auf einem Gebäude)
@@ -1028,7 +1069,7 @@
         this.rotate();
         if (this.follow && !this.paused && !Map_.peeking) {
           if (this.first) { m.setView([this.show.lat, this.show.lon], Math.max(m.getZoom(), 17)); this.first = false; }
-          else m.panTo([this.show.lat, this.show.lon], { animate: true, duration: .5 });
+          this.cam(500);
         }
       }, err => {
         this.watchId = null;
@@ -1056,7 +1097,8 @@
     },
     /** Folgen bleibt an, bis du es ausschaltest. Karte verschieben pausiert nur kurz (8 s), dann springt sie zurück zu dir. */
     following() { return this.follow && !this.paused && !!this.pos; },
-    btn() { const b = $('#map-locate'); b.classList.toggle('on', this.follow && !this.paused); b.classList.toggle('paused', this.follow && !!this.paused); },
+    btn() { const b = $('#map-locate'); b.classList.toggle('on', this.follow && !this.paused); b.classList.toggle('paused', this.follow && !!this.paused);
+      const h = $('#map-headup'); h.classList.toggle('on', !!settings.headUp); h.setAttribute('aria-pressed', String(!!settings.headUp)); },
     pause() {
       if (!this.follow) return;
       this.paused = Date.now(); this.btn();
@@ -1066,7 +1108,7 @@
     resume() {
       if (!this.follow) return;
       this.paused = 0; this.btn();
-      const q = this.show || this.pos; if (q && Map_.map) Map_.map.panTo([q.lat, q.lon], { duration: .6 });
+      this.cam(600);
     },
     auto() {                     // Standort schon erlaubt → im Vollbild gleich anzeigen (ohne Nachfrage), außer du hast ihn ausgeschaltet
       if (settings.meOff || this.watchId != null || !navigator.permissions) return;
