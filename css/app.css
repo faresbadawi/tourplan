@@ -1666,7 +1666,6 @@ button, a, input, textarea, select, label { touch-action: manipulation; }
   .map-wrap.full .map-fab.locate { bottom: calc(70px + env(safe-area-inset-bottom)); }
   .map-wrap.full .map-ctl { bottom: calc(128px + env(safe-area-inset-bottom)); }
 }
-@media (max-width: 959px) { .map-wrap.full .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib { margin-right: 66px; } }   /* Kartennachweis nicht unter den Knöpfen */
 
 /* Paketstellen: kleiner Knopf links unter der Stopp-Liste, Ausrufezeichen = eine ist in der Nähe */
 .map-fab.fpoi { left: 12px; top: 12px; color: var(--poi); }
@@ -1687,3 +1686,17 @@ button, a, input, textarea, select, label { touch-action: manipulation; }
 .map-fab.awake svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 .map-fab.awake.on { background: #FFC400; color: #1B1300; border-color: transparent; }
 .map-fab.awake.on svg circle { fill: currentColor; }
+
+/* Linke Knopfspalte: Mikrofon, Stopp-Liste, Paketstellen, Bildschirm an – ohne Lücken */
+.map-left { position: absolute; z-index: 460; left: 12px; top: 12px; display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; }
+.map-wrap.full .map-left { top: calc(12px + env(safe-area-inset-top)); }
+.map-wrap .map-left .map-fab { position: relative; left: auto !important; top: auto !important; flex: none; pointer-events: auto; }
+.map-wrap .map-left .map-fab[hidden] { display: none; }
+
+/* Handy: Kartennachweis rechts unter dem Dreh-Knopf, Knopfspalte dafür etwas höher */
+@media (max-width: 959px) {
+  .map-wrap.full .map-fab.headup { bottom: calc(244px + env(safe-area-inset-bottom)); }
+  .map-wrap.full .map-fab.locate { bottom: calc(298px + env(safe-area-inset-bottom)); }
+  .map-wrap.full .map-ctl { bottom: calc(354px + env(safe-area-inset-bottom)); }
+  .map-wrap.full .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib { margin-right: 23px; }
+}

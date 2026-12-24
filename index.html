@@ -208,12 +208,15 @@
               <button id="map-zin" aria-label="Hineinzoomen"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
               <button id="map-zout" aria-label="Herauszoomen"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
             </div>
-            <button class="map-fab fmic" id="map-mic" aria-label="Adressen hinzufügen (sprechen oder tippen)" hidden><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-            <button class="map-fab flist" id="map-list" aria-label="Alle Stopps" hidden><svg viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.5" cy="6.5" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="17.5" r="1.2"/></svg></button>
+            <!-- Linke Spalte: rückt zusammen, wenn Knöpfe (ohne Tour) fehlen -->
+            <div class="map-left">
+              <button class="map-fab fmic" id="map-mic" aria-label="Adressen hinzufügen (sprechen oder tippen)" hidden><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+              <button class="map-fab flist" id="map-list" aria-label="Alle Stopps" hidden><svg viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.5" cy="6.5" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="17.5" r="1.2"/></svg></button>
+              <button class="map-fab fpoi" id="poi-btn" aria-label="Paketstellen an der Route" hidden><svg viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M12 3.5v17M4 9h8M4 14.5h8M12 12h8M9 6.2h.01M9 11.8h.01M9 17.5h.01M17 7.8h.01M17 16.3h.01"/></svg></button>
+              <button class="map-fab awake" id="map-awake" aria-label="Bildschirm anlassen" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3 7 7M17 17l1.7 1.7M5.3 18.7 7 17M17 7l1.7-1.7"/></svg></button>
+            </div>
             <button class="map-fab menu" id="map-menu" aria-label="Tour-Menü" hidden><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
             <button class="map-fab layers" id="map-layers" aria-label="Kartenstil wechseln"><svg viewBox="0 0 24 24"><path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="m2.5 12.5 9.5 5 9.5-5"/><path d="m2.5 16.5 9.5 5 9.5-5" opacity=".5"/></svg></button>
-            <button class="map-fab awake" id="map-awake" aria-label="Bildschirm anlassen" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3 7 7M17 17l1.7 1.7M5.3 18.7 7 17M17 7l1.7-1.7"/></svg></button>
-            <button class="map-fab fpoi" id="poi-btn" aria-label="Paketstellen an der Route" hidden><svg viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M12 3.5v17M4 9h8M4 14.5h8M12 12h8M9 6.2h.01M9 11.8h.01M9 17.5h.01M17 7.8h.01M17 16.3h.01"/></svg></button>
             <div class="map-bar" id="map-bar" hidden></div>
           </div>
         </div>

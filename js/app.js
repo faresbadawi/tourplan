@@ -552,6 +552,7 @@
       this.map.gl.on('rotate', () => { Me.rotate(); this.compassDraw(); }); this.map.gl.on('pitch', () => this.compassDraw());
       this.map.gl.on('pitchend', () => this.sync3d()); this.map.gl.on('rotateend', () => this.sync3d());
       this.map.gl.on('click', () => this.map.closePopup());
+      this.map.gl.on('idle', () => Me.resnap());
       // Finger auf der Karte: Blickrichtung greift nicht ein (sonst bricht sie Zoomen und Schieben ab)
       const touch = e => { this.touching = e.originalEvent && e.originalEvent.touches ? e.originalEvent.touches.length : 0; if (this.touching > 1) Me.userZoom(); if (!this.touching) Me.hold(400); };
       ['touchstart', 'touchend', 'touchcancel'].forEach(k => this.map.gl.on(k, touch));
@@ -1006,7 +1007,7 @@
   };
   /* ---------- Standort auf die Straße setzen ----------
      GPS liegt oft ein paar Meter daneben (auf Häusern, Höfen). Für die Anzeige wird der Punkt auf die nächste Straße
-     gezogen: zuerst auf die eigene Route, sonst auf Straßen der Vektorkarte – nur wenn eine höchstens ~30 m entfernt ist.
+     gezogen: zuerst auf die eigene Route, sonst auf Straßen der Vektorkarte (bis 120 m, in Gebäuden ist GPS ungenau).
      Die Richtung folgt dann der Straße (passend zur Fahrtrichtung). Rechnen (Fortschritt, Ankunft) tut die App weiter mit dem echten GPS. */
   const ROAD_CLASSES = /^(motorway|trunk|primary|secondary|tertiary|minor|service|residential|living_street|unclassified|road|track)$/;
   function nearestOnLines(lines, pos) {
@@ -1021,6 +1022,24 @@
     }
     return best;
   }
+  /** Straßen rund um den Standort aus den geladenen Kartendaten – unabhängig von Zoom und Bildausschnitt. Kurz gemerkt, damit es beim Fahren schnell bleibt. */
+  const Roads = {
+    at: null, t: 0, main: [], side: [],
+    near(gl, pos) {
+      const now = Date.now(), fresh = this.at && Geo.haversine(this.at.lat, this.at.lon, pos.lat, pos.lon) < 100 && this.main.length && now - this.t < 20000;
+      if (fresh) return this;
+      const R = 350, dy = R / 111320, dx = dy / Math.cos(pos.lat * Math.PI / 180);
+      const hit = L => { let a = 180, b = -180, c = 90, d = -90; for (const [x, y] of L) { if (x < a) a = x; if (x > b) b = x; if (y < c) c = y; if (y > d) d = y; } return a < pos.lon + dx && b > pos.lon - dx && c < pos.lat + dy && d > pos.lat - dy; };
+      const main = [], side = [], src = (Map_.lastStyle && Map_.lastStyle.sources) || {};
+      Object.keys(src).filter(k => src[k].type === 'vector' && gl.getSource(k)).forEach(k => gl.querySourceFeatures(k, { sourceLayer: 'transportation' }).forEach(f => {
+        const c = f.properties.class || ''; if (!ROAD_CLASSES.test(c)) return;
+        const g = f.geometry, to = /^(service|track)$/.test(c) ? side : main;
+        (g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []).forEach(L => { if (hit(L)) to.push(L); });
+      }));
+      this.at = { lat: pos.lat, lon: pos.lon }; this.t = now; this.main = main; this.side = side;
+      return this;
+    },
+  };
   function snapRoad(pos, heading) {
     const out = (b, max) => {
       if (!b || b.d > max) return null;
@@ -1029,17 +1048,15 @@
       return { lat: b.lat, lon: b.lon, heading: h, snapped: true };
     };
     try {
-      if (route && route.geometry && route.geometry.length > 1) {
+      if (route && route.geometry && route.geometry.length > 1 && !Map_.straight()) {      // Luftlinien gehen quer durch Häuser
         const r = out(nearestOnLines([route.geometry.map(([a, b]) => [b, a])], pos), 25);
         if (r) return r;
       }
       const gl = Map_.map && Map_.map.gl;
-      if (gl && Map_.styleReady && gl.getZoom() >= 13) {
-        const p = gl.project([pos.lon, pos.lat]), R = 60;
-        const feats = gl.queryRenderedFeatures([[p.x - R, p.y - R], [p.x + R, p.y + R]]).filter(f => f.sourceLayer === 'transportation' && ROAD_CLASSES.test(f.properties.class || ''));
-        const lines = [];
-        feats.forEach(f => { const g = f.geometry; if (g.type === 'LineString') lines.push(g.coordinates); else if (g.type === 'MultiLineString') lines.push(...g.coordinates); });
-        const r = out(nearestOnLines(lines, pos), 30);
+      if (gl && Map_.styleReady) {
+        const S = Roads.near(gl, pos), a = nearestOnLines(S.main, pos), b = nearestOnLines(S.side, pos);
+        // Zufahrten und Feldwege nur, wenn sie deutlich näher sind als eine richtige Straße
+        const r = out(b && (!a || b.d + 15 < a.d) ? b : a, 120);
         if (r) return r;
       }
     } catch (_) {}
@@ -1140,6 +1157,19 @@
       };
       this.glideR = requestAnimationFrame(step);
     },
+    /** Angezeigt wird der Punkt auf der Straße (nicht auf einem Gebäude). Im Stand bleibt er liegen, auch wenn das GPS etwas wandert. */
+    snap(acc) {
+      const a = this.anchor, p = this.pos;
+      if (a && this.show && this.show.snapped && p.speed < 1 && Geo.haversine(a.lat, a.lon, p.lat, p.lon) < Math.max(12, Math.min(acc || 0, 40))) return;
+      this.show = snapRoad(p, this.heading); this.anchor = this.show.snapped ? { lat: p.lat, lon: p.lon } : null;
+      if (this.show.heading != null) this.roadHeading = this.show.heading;
+    },
+    /** Karte fertig geladen: Standort nachträglich auf die Straße setzen, falls sie vorher noch fehlte */
+    resnap() {
+      if (!this.pos || !this.marker || !this.show || this.show.snapped) return;
+      this.snap(); if (!this.show.snapped) return;
+      this.glide(this.show, 0); this.rotate(); this.cam(400);
+    },
     /** Karte auf dich zentrieren und (falls eingeschaltet) in deine Richtung drehen */
     cam(ms, turnOnly) {
       const gl = Map_.map && Map_.map.gl, q = this.show || this.pos;
@@ -1207,8 +1237,7 @@
             this.lastFix = { lat: c.latitude, lon: c.longitude };
           }
         }
-        this.show = snapRoad(this.pos, this.heading);            // angezeigt wird der Punkt auf der Straße (nie auf einem Gebäude)
-        if (this.show.heading != null) this.roadHeading = this.show.heading;
+        this.snap(c.accuracy);
         if (!this.marker) this.marker = new GLMarker([this.show.lat, this.show.lon], { z: 2000, html: this.html() }).addTo(m);
         this.driveCheck(c.speed || 0);
         this.glide(this.show, this.driveView() ? 1000 : 0);
@@ -1237,7 +1266,7 @@
     stop() {                     // Standort ganz ausschalten: Anzeige weg, kein Mitlaufen, keine GPS-Abfrage mehr
       if (this.watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(this.watchId);
       clearTimeout(this.resumeT); this.paused = 0;
-      clearInterval(this.driveI); cancelAnimationFrame(this.glideR); this.drive = false; this.fastN = 0; this.disp = null;
+      clearInterval(this.driveI); cancelAnimationFrame(this.glideR); this.drive = false; this.fastN = 0; this.disp = null; this.anchor = null;
       this.watchId = null; this.follow = false; this.first = true; this.pos = null; this.show = null; this.roadHeading = null;
       if (this.marker) this.marker.remove();
       if (Van.obj) Van.obj.hide();

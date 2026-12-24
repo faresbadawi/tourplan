@@ -243,3 +243,5 @@ Lokal starten: `python3 -m http.server 8931` und http://127.0.0.1:8931 öffnen. 
 - Knopf „Bildschirm anlassen“ (Sonne) links auf der großen Karte: Der Bildschirm geht nicht aus, solange Tourplan offen ist. Die Wahl bleibt gespeichert.
 - Fahransicht (Knopf „Blickrichtung“ an): Beim Fahren neigt sich die Karte wie im Navi, zoomt passend zum Tempo und näher an den Stopp heran, das eigene Zeichen gleitet. Beim Halten wird sie flach und zeigt kurz den Weg zum nächsten Stopp. Der 3D-Knopf schaltet die Neigung beim Fahren aus und ein.
 - Blauer Weg zum nächsten Stopp: kräftig, der Rest der Tour blasser. Abseits der Route wird ein eigener Weg vom Standort zum Stopp geholt. Fehler behoben: Der Weg fehlte bei doppelt befahrenen Straßen und während Kartenteile nachluden.
+- Fehler behoben: Beim Hineinzoomen stand das eigene Fahrzeug im Haus. Es wird jetzt bei jedem Zoom auf die nächste Straße gesetzt (bis 120 m) und bleibt im Stand ruhig liegen.
+- Linke Knopfspalte ohne Lücken; Kartennachweis rechts unter dem Dreh-Knopf.
