@@ -547,22 +547,22 @@
       this.layers = new GLLayer(this.map);
       this.poiLayer = new GLLayer(this.map);
       this.setTiles();
-      this.map.gl.on('style.load', () => { this.onBase(); Me.accDraw(); Van.restyle(); });
+      this.map.gl.on('style.load', () => { this.styleReady = true; this.onBase(); Me.accDraw(); Van.restyle(); });
       this.map.on('dragstart', () => { this.stopPlay(); this.peeking = 0; Me.pause(); });
       this.map.gl.on('rotate', () => { Me.rotate(); this.compassDraw(); }); this.map.gl.on('pitch', () => this.compassDraw());
       this.map.gl.on('pitchend', () => this.sync3d()); this.map.gl.on('rotateend', () => this.sync3d());
       this.map.gl.on('click', () => this.map.closePopup());
       // Finger auf der Karte: Blickrichtung greift nicht ein (sonst bricht sie Zoomen und Schieben ab)
-      const touch = e => { this.touching = e.originalEvent && e.originalEvent.touches ? e.originalEvent.touches.length : 0; if (!this.touching) Me.hold(400); };
+      const touch = e => { this.touching = e.originalEvent && e.originalEvent.touches ? e.originalEvent.touches.length : 0; if (this.touching > 1) Me.userZoom(); if (!this.touching) Me.hold(400); };
       ['touchstart', 'touchend', 'touchcancel'].forEach(k => this.map.gl.on(k, touch));
-      this.map.gl.on('wheel', () => Me.hold(400));
+      this.map.gl.on('wheel', () => { Me.userZoom(); Me.hold(400); });
       this.tileErr = 0;
       this.map.gl.on('error', e => {
         // Eine ungültige Ebene darf nie die ganze Karte leer lassen → diese Ebene weglassen und Stil neu setzen
         const m = e && e.error && /^layers\[(\d+)\]/.exec(e.error.message || '');
         if (m && this.lastStyle && (this.styleFix = (this.styleFix || 0) + 1) < 5) {
           console.warn('Kartenstil: Ebene entfernt –', e.error.message);
-          this.lastStyle.layers.splice(+m[1], 1); this.map.gl.setStyle(this.lastStyle, { diff: false }); return;
+          this.lastStyle.layers.splice(+m[1], 1); this.styleReady = false; this.map.gl.setStyle(this.lastStyle, { diff: false }); return;
         }
         // Kacheln dieses Stils lassen sich nicht laden → einmal Bescheid geben
         if (!e || !e.sourceId || e.sourceId !== 'base') return;
@@ -573,6 +573,10 @@
     /** 3D-Knopf: Karte neigen (Gebäude in 3D) oder wieder flach und nach Norden */
     toggle3d() {
       const gl = this.map && this.map.gl; if (!gl) return;
+      if (Me.driveView()) {                          // beim Fahren: geneigte Ansicht dauerhaft an oder aus
+        settings.driveFlat = !settings.driveFlat; persist(); Me.cam(700);
+        toast(settings.driveFlat ? 'Fahransicht flach' : 'Fahransicht geneigt'); return;
+      }
       const head = Me.headOn();                      // Blickrichtung an: nur neigen, nicht nach Norden drehen
       const tilted = gl.getPitch() > 5 || (!head && Math.abs(gl.getBearing()) > 2);
       Me.hold(750);
@@ -592,7 +596,7 @@
       let style = st.vector ? await vecStyle(dark, true) : rasterStyle(st, dark);
       if (token !== this.styleToken) return;
       if (!style) { toast('Karte gerade nicht erreichbar – Kartenstil „Deutschland“ wird genutzt', 3500); style = rasterStyle(MAP_STYLES.de, dark); }
-      this.tileErr = 0; this.styleFix = 0; this.lastStyle = style;
+      this.tileErr = 0; this.styleFix = 0; this.lastStyle = style; this.styleReady = false;
       this.map.gl.setStyle(style, { diff: false });
     },
     cycleStyle() {
@@ -665,62 +669,120 @@
       setTimeout(() => {
         m.invalidateSize();
         const nx = Me.following() ? null : this.nextStop();
-        if (Me.following()) { const q = Me.show || Me.pos; m.setView([q.lat, q.lon], Math.max(17, m.getZoom())); }
+        if (Me.driveView()) Me.cam(600);
+        else if (Me.following()) { const q = Me.show || Me.pos; m.setView([q.lat, q.lon], Math.max(17, m.getZoom())); }
         else if (nx) m.setView([nx.lat, nx.lon], Math.max(17, m.getZoom() > 17.5 ? m.getZoom() : 17));
         else if (bounds.length > 1) m.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 }); else m.setView(bounds[0], 13);
       }, 50);
     },
     /** Vektorkarte: Route unter die Straßennamen legen, damit Namen und Hausnummern lesbar bleiben */
-    /** Wo liegt jeder Stopp auf der Routenlinie? (Index des nächsten Linienpunkts, der Reihe nach) */
+    /** Wo liegt jeder Stopp auf der Routenlinie? (Meter ab Start) – aus den Teilstrecken des Routendienstes.
+        Nicht einfach der nächste Linienpunkt: Führt die Route zweimal durch eine Straße, träfe das leicht die spätere Durchfahrt. */
     stopIdx() {
-      const G = route.geometry, key = route.order.join() + '|' + G.length;
-      if (this._idxKey === key) return this._idx;
-      const out = []; let from = 0;
-      route.order.forEach(id => {
-        const s = stopById(id); let best = from, bd = Infinity;
-        if (s) for (let j = from; j < G.length; j++) { const d = (G[j][0] - s.lat) ** 2 + ((G[j][1] - s.lon) * .62) ** 2; if (d < bd) { bd = d; best = j; } }
-        out.push(best); from = best;
-      });
-      this._idxKey = key; this._idx = out; return out;
-    },
-    /** Route teilen: schon gefahren (grau) und noch vor dir (blau) – ab deinem Standort, sonst ab dem letzten erledigten Stopp */
-    routeParts() {
-      const G = route.geometry; if (!G || G.length < 2) return { done: [], todo: G || [] };
-      const cur = currentIndex(); if (cur === -1) return { done: G, todo: [] };
-      const idx = this.stopIdx();
-      const lo = cur > 0 ? idx[cur - 1] : 0, hi = idx[cur];
-      let k = lo, cut = null;
-      const pos = Me.pos && Date.now() - (Me.pos.t || 0) < 60000 ? Me.pos : null;
-      if (pos && hi > lo) {                     // Standort auf das Straßenstück bis zum nächsten Stopp projizieren (keine Luftlinie zum Auto)
-        const kx = Math.cos(pos.lat * Math.PI / 180);
-        let bd = Infinity;
-        for (let j = lo; j < hi; j++) {
-          const ax = G[j][1] * kx, ay = G[j][0], bx = G[j + 1][1] * kx, by = G[j + 1][0], px = pos.lon * kx, py = pos.lat;
-          const L = (bx - ax) ** 2 + (by - ay) ** 2, t = L ? Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / L)) : 0;
-          const q = [ay + t * (by - ay), (ax + t * (bx - ax)) / kx], d = Geo.haversine(q[0], q[1], pos.lat, pos.lon);
-          if (d < bd) { bd = d; k = j; cut = q; }
-        }
-        if (bd > 60) { k = lo; cut = null; }    // nicht auf der Route → Linie ab dem letzten Stopp
+      const G = route.geometry, n = route.order.length, L = route.legs || [];
+      if (this._idxG === G && this._idxKey === route.order.join()) return this._idx;
+      const cum = [0];
+      for (let j = 1; j < G.length; j++) cum.push(cum[j - 1] + Geo.haversine(G[j - 1][0], G[j - 1][1], G[j][0], G[j][1]));
+      const total = cum[cum.length - 1], sum = L.reduce((a, l) => a + l.dist, 0);
+      let at;
+      if (this.straight()) at = route.order.map((_, i) => cum[Math.min(i + 1, cum.length - 1)]);
+      else if (sum > 0 && (L.length === n || L.length === n + 1)) { let d = 0; at = route.order.map((_, i) => (d += L[i].dist) * total / sum); }
+      else {                                    // alte Tour ohne passende Teilstrecken → nächster Linienpunkt, der Reihe nach
+        let from = 0;
+        at = route.order.map(id => {
+          const s = stopById(id); let best = from, bd = Infinity;
+          if (s) for (let j = from; j < G.length; j++) { const d = (G[j][0] - s.lat) ** 2 + ((G[j][1] - s.lon) * .62) ** 2; if (d < bd) { bd = d; best = j; } }
+          from = best; return cum[best];
+        });
       }
-      const done = G.slice(0, k + 1), todo = G.slice(k + (cut ? 1 : 0));
-      if (cut) { done.push(cut); todo.unshift(cut); }
-      return { done, todo };
+      this._idxG = G; this._idxKey = route.order.join(); return this._idx = { cum, at, total };
+    },
+    /** Ohne Routendienst besteht die Linie nur aus den Stopps selbst (Luftlinie) */
+    straight() { return !!route && !!route.geometry && route.geometry.length <= route.order.length + 2; },
+    /** Stück einer Linie zwischen zwei Stellen (Meter ab Start) */
+    slice(G, cum, a, b) {
+      const pt = d => { let j = 1; while (j < cum.length - 1 && cum[j] < d) j++; const l = cum[j] - cum[j - 1], f = l ? Math.max(0, Math.min(1, (d - cum[j - 1]) / l)) : 0; return [G[j - 1][0] + f * (G[j][0] - G[j - 1][0]), G[j - 1][1] + f * (G[j][1] - G[j - 1][1])]; };
+      if (b - a < .5) return [];
+      return [pt(a), ...G.filter((_, j) => cum[j] > a && cum[j] < b), pt(b)];
+    },
+    /** Standort auf ein Linienstück setzen → { d: Abstand, at: Meter ab Start } */
+    project(G, cum, a, b, pos) {
+      const kx = Math.cos(pos.lat * Math.PI / 180), px = pos.lon * kx, py = pos.lat;
+      let best = { d: Infinity, at: a };
+      for (let j = 0; j < G.length - 1; j++) {
+        if (cum[j + 1] < a || cum[j] > b) continue;
+        const ax = G[j][1] * kx, ay = G[j][0], bx = G[j + 1][1] * kx, by = G[j + 1][0], L = (bx - ax) ** 2 + (by - ay) ** 2;
+        const f = L ? Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / L)) : 0;
+        const at = Math.max(a, Math.min(b, cum[j] + f * (cum[j + 1] - cum[j])));
+        const d = Geo.haversine(ay + f * (by - ay), (ax + f * (bx - ax)) / kx, pos.lat, pos.lon);
+        if (d < best.d) best = { d, at };
+      }
+      return best;
+    },
+    /** Route teilen: gefahren (grau), Weg zum nächsten Ziel (kräftig blau) und der Rest der Tour (blasser) */
+    routeParts() {
+      const G = route.geometry; if (!G || G.length < 2) return { done: [], next: [], rest: [] };
+      const cur = currentIndex(), { cum, at, total } = this.stopIdx(), n = at.length;
+      if (cur === -1 && !route.roundtrip) return { done: G, next: [], rest: [] };
+      const lo = cur === -1 ? at[n - 1] || 0 : cur > 0 ? at[cur - 1] : 0, hi = cur === -1 ? total : at[cur];
+      const goal = cur === -1 ? settings.depot : stopById(route.order[cur]);
+      const pos = Me.pos && Date.now() - (Me.pos.t || 0) < 60000 ? Me.pos : null;
+      const rest = this.slice(G, cum, hi, total);
+      let from = lo;
+      if (pos || this.straight()) {
+        const pr = pos && !this.straight() ? this.project(G, cum, lo, hi, pos) : null;
+        if (pr && pr.d <= 60) from = pr.at;
+        else if (goal) {                         // abseits der Route (oder nur Luftlinie) → eigener Weg von dir zum Ziel
+          const start = pos || (cur > 0 ? stopById(route.order[cur - 1]) : settings.depot);
+          const way = this.detour(start, goal);
+          if (way) return { done: this.slice(G, cum, 0, lo), next: way, rest };
+        }
+      }
+      return { done: this.slice(G, cum, 0, from), next: this.slice(G, cum, from, hi), rest };
+    },
+    /** Weg auf echten Straßen von dir zum nächsten Ziel. Neu geholt wird nur, wenn nötig (höchstens alle 10 s). */
+    _way: null,
+    detour(from, goal) {
+      const key = goal.lat + ',' + goal.lon, w = this._way && this._way.key === key ? this._way : null;
+      const pr = w && this.project(w.G, w.cum, 0, w.cum[w.cum.length - 1], from);
+      const ok = pr && pr.d <= 60;
+      if (!ok && Geo.haversine(from.lat, from.lon, goal.lat, goal.lon) > 60 && navigator.onLine && !this._wayBusy) {
+        const again = ms => { clearTimeout(this._wayR); this._wayR = setTimeout(() => { this._progT = 0; if (document.visibilityState === 'visible') this.progress(); }, ms); };
+        const wait = (this._wayT || 0) + (this._wayKey !== key ? 3000 : 10000) - Date.now();
+        if (wait > 0) again(wait + 50);
+        else {
+          this._wayBusy = true; this._wayT = Date.now(); this._wayKey = key;
+          Geo.route([from, goal]).then(R => {
+            if (R.source !== 'osrm' || R.geometry.length < 2) { this._wayT = Date.now() + 20000; return; }      // Dienst überlastet → länger warten
+            const cum = [0]; for (let j = 1; j < R.geometry.length; j++) cum.push(cum[j - 1] + Geo.haversine(...R.geometry[j - 1], ...R.geometry[j]));
+            this._way = { key, G: R.geometry, cum };
+          }).finally(() => { this._wayBusy = false; again(0); });
+        }
+      }
+      return ok ? this.slice(w.G, w.cum, pr.at, w.cum[w.cum.length - 1]) : null;
     },
     /** Vektorkarte: Route unter die Straßennamen legen, damit Namen und Hausnummern lesbar bleiben */
-    glRoute(gl, geom, accent) {
+    glRoute(gl, geom, accent, light) {
       const line = c => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: (c || []).map(([a, b]) => [b, a]) } });
       const run = () => {
         try {
-          const dark = mapDark(), sym = (gl.getStyle().layers.find(l => l.type === 'symbol') || {}).id;
-          const parts = geom && route ? this.routeParts() : { done: [], todo: geom || [] };
+          const dark = mapDark();
+          const parts = geom && route ? this.routeParts() : { done: [], next: [], rest: geom || [] };
           if (!geom && !gl.getSource('tp-route')) return;
-          if (!gl.getSource('tp-route')) {
+          const fresh = !gl.getSource('tp-route');
+          if (fresh) {
+            const sym = (gl.getStyle().layers.find(l => l.type === 'symbol') || {}).id, join = { 'line-join': 'round', 'line-cap': 'round' };
+            const w = (a, b) => ['interpolate', ['linear'], ['zoom'], 12, a, 17, b];
             gl.addSource('tp-route-done', { type: 'geojson', data: line(parts.done) });
-            gl.addSource('tp-route', { type: 'geojson', data: line(parts.todo) });
-            gl.addLayer({ id: 'tp-route-done', type: 'line', source: 'tp-route-done', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 3, 17, 6], 'line-opacity': .85 } }, sym);
-            gl.addLayer({ id: 'tp-route-case', type: 'line', source: 'tp-route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 7, 17, 12], 'line-opacity': .6 } }, sym);
-            gl.addLayer({ id: 'tp-route-line', type: 'line', source: 'tp-route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 4, 17, 7], 'line-opacity': .95 } }, sym);
-          } else { gl.getSource('tp-route').setData(line(parts.todo)); gl.getSource('tp-route-done').setData(line(parts.done)); }
+            gl.addSource('tp-route', { type: 'geojson', data: line(parts.rest) });
+            gl.addSource('tp-route-next', { type: 'geojson', data: line(parts.next) });
+            gl.addLayer({ id: 'tp-route-done', type: 'line', source: 'tp-route-done', layout: join, paint: { 'line-width': w(3, 6), 'line-opacity': .85 } }, sym);
+            gl.addLayer({ id: 'tp-route-case', type: 'line', source: 'tp-route', layout: join, paint: { 'line-width': w(6, 10), 'line-opacity': .5 } }, sym);
+            gl.addLayer({ id: 'tp-route-line', type: 'line', source: 'tp-route', layout: join, paint: { 'line-width': w(3, 6), 'line-opacity': .5 } }, sym);
+            gl.addLayer({ id: 'tp-route-next-case', type: 'line', source: 'tp-route-next', layout: join, paint: { 'line-width': w(9, 16), 'line-opacity': .9 } }, sym);
+            gl.addLayer({ id: 'tp-route-next', type: 'line', source: 'tp-route-next', layout: join, paint: { 'line-width': w(5, 10), 'line-opacity': 1 } }, sym);
+          } else { gl.getSource('tp-route').setData(line(parts.rest)); gl.getSource('tp-route-next').setData(line(parts.next)); gl.getSource('tp-route-done').setData(line(parts.done)); }
+          if (light && !fresh) return;                      // nur neue Position: Stopps und Farben bleiben, wie sie sind
           // Stopp-Adresse: gefüllter Kreis mit der Hausnummer groß in Weiß (blau = offen, grau = erledigt, orange = übersprungen)
           const cIdx = route ? currentIndex() : -1;
           const ring = { type: 'FeatureCollection', features: route && geom ? route.order.map((id, i) => { const st = stopById(id); if (!st) return null;
@@ -743,16 +805,18 @@
           gl.setPaintProperty('tp-route-case', 'line-color', dark ? '#000' : '#fff');
           gl.setPaintProperty('tp-route-line', 'line-color', accent);
           // Ohne Routendienst ist die Linie nur Luftlinie von Stopp zu Stopp → dünn gestrichelt, damit sie nicht wie ein Weg aussieht
-          const straight = !!route && !!geom && geom.length <= route.order.length + 2;
+          const straight = !!geom && this.straight();
           gl.setPaintProperty('tp-route-line', 'line-dasharray', straight ? [1.2, 1.6] : [1, 0]);
-          gl.setPaintProperty('tp-route-line', 'line-opacity', straight ? .55 : .95);
-          gl.setPaintProperty('tp-route-case', 'line-opacity', straight ? 0 : .6);
+          gl.setPaintProperty('tp-route-case', 'line-opacity', straight ? 0 : .5);
+          gl.setPaintProperty('tp-route-next-case', 'line-color', dark ? '#000' : '#fff');
+          gl.setPaintProperty('tp-route-next', 'line-color', accent);
           if (straight) this.fixGeometry();
           gl.setPaintProperty('tp-route-done', 'line-color', dark ? '#6B7689' : '#9AA3B2');
         } catch (e) { console.warn('Route in Vektorkarte:', e); }
       };
-      const tryRun = n => { if (gl.isStyleLoaded()) run(); else if (n < 80) setTimeout(() => tryRun(n + 1), 250); };
-      tryRun(0);
+      // Nicht isStyleLoaded(): das ist auch „nein“, solange nur Kacheln nachladen – beim Fahren also fast immer.
+      // Ist der Stil selbst noch nicht da, zeichnet „style.load“ gleich alles neu.
+      if (this.styleReady) run();
     },
     /** Route war nur Luftlinie (Routendienst nicht erreichbar) → später im Hintergrund die echten Straßen nachladen */
     async fixGeometry() {
@@ -766,11 +830,11 @@
         }
       } catch (_) {} finally { this._fixing = false; }
     },
-    /** Bei neuer Position nur die Linie nachziehen (höchstens alle 3 s) */
+    /** Bei neuer Position nur die Linie nachziehen (höchstens alle 3 s, beim Fahren jede Sekunde) */
     progress() {
-      if (!this.map || !route || Date.now() - (this._progT || 0) < 3000) return;
+      if (!this.map || !route || Date.now() - (this._progT || 0) < (Me.drive ? 900 : 3000)) return;
       this._progT = Date.now(); this.poiBtn();
-      this.glRoute(this.map.gl, route.geometry, getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
+      this.glRoute(this.map.gl, route.geometry, getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(), true);
     },
     onBase() { if (this.map && settings.depot) this.render(); },
     renderPois() {
@@ -809,13 +873,17 @@
       const gl = this.map.gl, tok = ++this.peekTok || (this.peekTok = 1);
       const wait = ms => new Promise(r => setTimeout(r, ms));
       const me = Me.pos ? (Me.show || Me.pos) : null, follow = Me.following(), z0 = gl.getZoom();
-      this.peeking = tok;
+      this.peeking = tok; this.peekT = Date.now();
       this.map.closePopup();
       if (me) {
         const b = new maplibregl.LngLatBounds([me.lon, me.lat], [me.lon, me.lat]); b.extend([s.lon, s.lat]);
         const P = this.map.pad(), H = gl.getContainer().clientHeight;
+        // Der Kartenabstand der Fahransicht zählt sonst doppelt → kurz auf null rechnen (wird nicht sichtbar)
+        const zero = { top: 0, bottom: 0, left: 0, right: 0 }, was = gl.getPadding();
+        gl.setPadding(zero);
         const cam = gl.cameraForBounds(b, { padding: { top: 90 + P.top, bottom: Math.min(H * .35, 110 + P.bottom), left: 60 + P.left, right: 60 + P.right }, maxZoom: 17, bearing: gl.getBearing() });
-        if (cam) gl.easeTo({ center: cam.center, zoom: Math.min(cam.zoom, 17), bearing: gl.getBearing(), duration: 1200, essential: true });
+        gl.setPadding(was);
+        if (cam) gl.easeTo({ padding: zero, center: cam.center, zoom: Math.min(cam.zoom, 17), bearing: gl.getBearing(), ...(Me.headOn() ? { pitch: 0 } : {}), duration: 1200, essential: true });
       } else this.map.flyTo([s.lat, s.lon], 16, { duration: 1.2 });
       await wait(1250); if (this.peeking !== tok) return;
       const pin = this.pinEls[s.id]; if (pin) { pin.classList.remove('flash'); void pin.offsetWidth; pin.classList.add('flash'); }
@@ -885,8 +953,8 @@
   $('#map-close').onclick = () => Map_.setFull(false);
   $('#map-layers').onclick = openLayerSheet;
   $('#map-3d').onclick = () => Map_.toggle3d();
-  $('#map-zin').onclick = () => Map_.map && Me.hold(300) && Map_.map.gl.zoomIn({ duration: 250 });
-  $('#map-zout').onclick = () => Map_.map && Me.hold(300) && Map_.map.gl.zoomOut({ duration: 250 });
+  $('#map-zin').onclick = () => Map_.map && Me.userZoom() && Me.hold(300) && Map_.map.gl.zoomIn({ duration: 250 });
+  $('#map-zout').onclick = () => Map_.map && Me.userZoom() && Me.hold(300) && Map_.map.gl.zoomOut({ duration: 250 });
   $('#map-compass').onclick = () => { Me.setHeadUp(false); const gl = Map_.map && Map_.map.gl; if (gl) gl.easeTo({ bearing: 0, pitch: 0, duration: 500 }); };
   addEventListener('online', () => Map_.setTiles()); addEventListener('offline', () => Map_.setTiles());
   $('#map-zoom').onclick = () => Map_.toggleZoom();
@@ -920,13 +988,13 @@
   document.addEventListener('click', e => { if (settings.awake && !Awake.lock && !e.target.closest('#map-awake')) Awake.sync(); });
   Awake.sync();
   $('#map-headup').onclick = () => {
-    if (settings.headUp) { Me.setHeadUp(false); Map_.map && Map_.map.gl.easeTo({ bearing: 0, duration: 500 }); toast('Karte zeigt wieder nach Norden'); return; }
+    if (settings.headUp) { Me.setHeadUp(false); Map_.map && Map_.map.gl.easeTo({ bearing: 0, pitch: 0, duration: 500 }); toast('Karte zeigt wieder nach Norden'); return; }
     Me.setHeadUp(true); settings.meOff = false; persist(); Me.start(true);
-    toast('Karte dreht sich mit dir – vorwärts ist immer oben', 2800);
+    toast('Karte dreht sich mit dir – beim Fahren geneigt und näher dran', 2800);
   };
   $('#map-locate').onclick = () => {
     if (Me.follow && Me.paused) { clearTimeout(Me.resumeT); Me.resume(); return; }                    // verschoben → sofort zurück zu dir
-    if (Me.follow) { if (settings.headUp) { Me.setHeadUp(false); Map_.map.gl.easeTo({ bearing: 0, duration: 500 }); } Me.stop(); settings.meOff = true; settings.follow = false; persist(); toast('Standort ausgeschaltet – antippen zum Einschalten'); }      // nur Antippen schaltet aus
+    if (Me.follow) { if (settings.headUp) { Me.setHeadUp(false); Map_.map.gl.easeTo({ bearing: 0, pitch: 0, duration: 500 }); } Me.stop(); settings.meOff = true; settings.follow = false; persist(); toast('Standort ausgeschaltet – antippen zum Einschalten'); }      // nur Antippen schaltet aus
     else { settings.meOff = false; persist(); Me.start(true); toast('Karte folgt dir – nochmal tippen zum Ausschalten', 2800); }
   };
 
@@ -966,7 +1034,7 @@
         if (r) return r;
       }
       const gl = Map_.map && Map_.map.gl;
-      if (gl && gl.isStyleLoaded() && gl.getZoom() >= 13) {
+      if (gl && Map_.styleReady && gl.getZoom() >= 13) {
         const p = gl.project([pos.lon, pos.lat]), R = 60;
         const feats = gl.queryRenderedFeatures([[p.x - R, p.y - R], [p.x + R, p.y + R]]).filter(f => f.sourceLayer === 'transportation' && ROAD_CLASSES.test(f.properties.class || ''));
         const lines = [];
@@ -1003,7 +1071,7 @@
     sync() {
       if (!Map_.map) return;
       if (!this.on() || !Me.pos) { if (this.obj) this.obj.hide(); return; }
-      this.ensure().then(o => { if (o && Me.pos && this.on()) { const q = Me.show || Me.pos; o.update(q.lat, q.lon, Me.dir()); } });
+      this.ensure().then(o => { if (o && Me.pos && this.on()) { const q = Me.disp || Me.show || Me.pos; o.update(q.lat, q.lon, Me.dir()); } });
     },
     restyle() { if (this.obj) this.obj.add(); },
   };
@@ -1035,6 +1103,43 @@
     holdT: 0,
     hold(ms) { return this.holdT = Math.max(this.holdT, Date.now() + ms); },          // laufende Kamerafahrt nicht unterbrechen
     setHeadUp(on) { settings.headUp = on; persist(); this.btn(); this.rotate(); },
+    /* Fahransicht (wie im Navi): beim Fahren geneigt, Zoom passend zum Tempo, du im unteren Drittel.
+       Beim Halten wieder flach und einmal kurz der Weg zum nächsten Stopp. Gehört zum Knopf „Blickrichtung“. */
+    drive: false, fastN: 0, fastT: 0, zoomT: 0,
+    driveView() { return this.drive && this.headOn() && this.following(); },
+    userZoom() { return this.zoomT = Date.now(); },              // selbst gezoomt → 30 s lang nicht automatisch zoomen
+    driveCheck(speed) {
+      const now = Date.now();
+      if (speed != null) { if (speed > 1.5) this.fastT = now; this.fastN = speed > 3.5 ? this.fastN + 1 : 0; }
+      if (!this.drive && this.fastN >= 2) { this.drive = true; Map_.peeking = 0; if (this.headOn()) this.holdT = 0; }
+      else if (this.drive && now - this.fastT > 6000) {
+        const view = this.driveView(); this.drive = false; this.fastN = 0;
+        if (!view) return;
+        const cur = currentIndex(), s = route && cur !== -1 ? stopById(route.order[cur]) : null;
+        if (s && Geo.haversine(this.pos.lat, this.pos.lon, s.lat, s.lon) > 80 && now - (Map_.peekT || 0) > 60000 && !Map_.touching && !Map_.map.openPop) Map_.peek(s);
+        else { this.hold(900); const q = this.show || this.pos; Map_.map.gl.easeTo({ center: [q.lon, q.lat], pitch: 0, zoom: 17.3, padding: Map_.map.pad(), duration: 900 }); }
+      }
+    },
+    driveCam(gl) {
+      const v = (this.pos.speed || 0) * 3.6, H = gl.getContainer().clientHeight, P = Map_.map.pad();
+      const cur = currentIndex(), s = route && cur !== -1 ? stopById(route.order[cur]) : null;
+      const near = s && Geo.haversine(this.pos.lat, this.pos.lon, s.lat, s.lon) < 150;
+      const zoom = near ? 17.8 : v < 35 ? 17.4 : v < 60 ? 16.9 : v < 90 ? 16.1 : 15.4;
+      return { pitch: settings.driveFlat ? 0 : 55, padding: { ...P, top: Math.max(P.top, Math.round((H - P.bottom) * .55)) },
+        ...(Date.now() - this.zoomT > 30000 && Math.abs(zoom - gl.getZoom()) > .15 ? { zoom } : {}), easing: x => x };
+    },
+    /** Zeichen gleitet zur neuen Position, statt jede Sekunde zu springen */
+    glide(to, ms) {
+      cancelAnimationFrame(this.glideR);
+      const a = this.disp, put = q => { this.disp = q; if (this.marker) this.marker.setLatLng([q.lat, q.lon]); Van.sync(); };
+      if (!a || !ms || Geo.haversine(a.lat, a.lon, to.lat, to.lon) > 150) return put({ lat: to.lat, lon: to.lon });
+      const t0 = performance.now(), step = t => {
+        const f = Math.max(0, Math.min(1, (t - t0) / ms));
+        put({ lat: a.lat + (to.lat - a.lat) * f, lon: a.lon + (to.lon - a.lon) * f });
+        if (f < 1) this.glideR = requestAnimationFrame(step);
+      };
+      this.glideR = requestAnimationFrame(step);
+    },
     /** Karte auf dich zentrieren und (falls eingeschaltet) in deine Richtung drehen */
     cam(ms, turnOnly) {
       const gl = Map_.map && Map_.map.gl, q = this.show || this.pos;
@@ -1047,7 +1152,7 @@
       }
       if (still) h = null;                       // nur mitlaufen, nicht drehen
       this.camT = Date.now();
-      gl.easeTo({ center: [q.lon, q.lat], ...(h == null ? {} : { bearing: h }), duration: ms, padding: Map_.map.pad(), essential: true });
+      gl.easeTo({ center: [q.lon, q.lat], ...(h == null ? {} : { bearing: h }), duration: ms, padding: Map_.map.pad(), essential: true, ...(this.driveView() ? this.driveCam(gl) : {}) });
     },
     async compass(fromClick) {
       const ask = fromClick && !this.compassAsked && window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function';   // iPhone/iPad: Erlaubnis nur nach Antippen möglich
@@ -1081,6 +1186,7 @@
       this.btn();
       if (this.watchId != null) return;
       if (!navigator.geolocation) return toast('Standort wird hier nicht unterstützt');
+      clearInterval(this.driveI); this.driveI = setInterval(() => { if (this.drive) this.driveCheck(); }, 1500);     // im Stand meldet das GPS oft nichts mehr
       this.watchId = navigator.geolocation.watchPosition(p => {
         const c = p.coords;
         this.pos = { lat: c.latitude, lon: c.longitude, speed: c.speed || 0, t: Date.now() };
@@ -1104,13 +1210,14 @@
         this.show = snapRoad(this.pos, this.heading);            // angezeigt wird der Punkt auf der Straße (nie auf einem Gebäude)
         if (this.show.heading != null) this.roadHeading = this.show.heading;
         if (!this.marker) this.marker = new GLMarker([this.show.lat, this.show.lon], { z: 2000, html: this.html() }).addTo(m);
-        else this.marker.setLatLng([this.show.lat, this.show.lon]);
+        this.driveCheck(c.speed || 0);
+        this.glide(this.show, this.driveView() ? 1000 : 0);
         this.accPos = { lat: c.latitude, lon: c.longitude, r: c.accuracy }; this.accDraw();
         Map_.progress();
         this.rotate();
         if (this.follow && !this.paused && !Map_.peeking) {
           if (this.first) { m.setView([this.show.lat, this.show.lon], Math.max(m.getZoom(), 17)); this.first = false; }
-          this.cam(500);
+          this.cam(this.driveView() ? 1000 : 500);
         }
       }, err => {
         this.watchId = null;
@@ -1118,7 +1225,7 @@
       }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
     },
     accDraw() {                  // Genauigkeitskreis um den Standort
-      const gl = Map_.map && Map_.map.gl; if (!gl || !gl.isStyleLoaded()) return;
+      const gl = Map_.map && Map_.map.gl; if (!gl || !Map_.styleReady) return;
       try {
         const a = this.accPos, data = a ? circleGeo(a.lat, a.lon, Math.min(a.r || 0, 300)) : { type: 'FeatureCollection', features: [] };
         if (!gl.getSource('tp-acc')) {
@@ -1130,6 +1237,7 @@
     stop() {                     // Standort ganz ausschalten: Anzeige weg, kein Mitlaufen, keine GPS-Abfrage mehr
       if (this.watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(this.watchId);
       clearTimeout(this.resumeT); this.paused = 0;
+      clearInterval(this.driveI); cancelAnimationFrame(this.glideR); this.drive = false; this.fastN = 0; this.disp = null;
       this.watchId = null; this.follow = false; this.first = true; this.pos = null; this.show = null; this.roadHeading = null;
       if (this.marker) this.marker.remove();
       if (Van.obj) Van.obj.hide();
