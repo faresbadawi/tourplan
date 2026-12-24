@@ -245,3 +245,4 @@ Lokal starten: `python3 -m http.server 8931` und http://127.0.0.1:8931 öffnen. 
 - Blauer Weg zum nächsten Stopp: kräftig, der Rest der Tour blasser. Abseits der Route wird ein eigener Weg vom Standort zum Stopp geholt. Fehler behoben: Der Weg fehlte bei doppelt befahrenen Straßen und während Kartenteile nachluden.
 - Fehler behoben: Beim Hineinzoomen stand das eigene Fahrzeug im Haus. Es wird jetzt bei jedem Zoom auf die nächste Straße gesetzt (bis 120 m) und bleibt im Stand ruhig liegen.
 - Linke Knopfspalte ohne Lücken; Kartennachweis rechts unter dem Dreh-Knopf.
+- Sehr weit hineingezoomt (ab Stufe 18,5) wird das Fahrzeug zum Pfeil am echten Standort; darunter bleibt es immer auf der Straße.

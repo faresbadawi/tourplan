@@ -553,6 +553,7 @@
       this.map.gl.on('pitchend', () => this.sync3d()); this.map.gl.on('rotateend', () => this.sync3d());
       this.map.gl.on('click', () => this.map.closePopup());
       this.map.gl.on('idle', () => Me.resnap());
+      this.map.gl.on('zoom', () => Me.zoomCheck());
       // Finger auf der Karte: Blickrichtung greift nicht ein (sonst bricht sie Zoomen und Schieben ab)
       const touch = e => { this.touching = e.originalEvent && e.originalEvent.touches ? e.originalEvent.touches.length : 0; if (this.touching > 1) Me.userZoom(); if (!this.touching) Me.hold(400); };
       ['touchstart', 'touchend', 'touchcancel'].forEach(k => this.map.gl.on(k, touch));
@@ -1074,7 +1075,7 @@
   /* Gelber Bus als echtes 3D-Modell (three.js, wird erst bei Bedarf geladen) */
   const Van = {
     obj: null, loading: null, failed: false,
-    on() { return settings.meIcon === 'van' && !this.failed && !!window.WebGLRenderingContext; },
+    on() { return settings.meIcon === 'van' && !Me.exact && !this.failed && !!window.WebGLRenderingContext; },
     ensure() {
       if (this.obj || this.failed) return Promise.resolve(this.obj);
       if (!this.loading) this.loading = import('./van3d.js').then(async m => {
@@ -1094,7 +1095,7 @@
   };
   const Me = {
     watchId: null, marker: null, acc: null, pos: null, heading: null, follow: false, compassOn: false, first: true,
-    html() { const k = ME_ICONS[settings.meIcon] ? settings.meIcon : 'arrow'; if (k === 'van' && Van.on()) return '<div class="me me-van3d"></div>'; return `<div class="me me-${k}${this.heading == null ? ' no-heading' : ''}"><div class="me-rot">${ME_ICONS[k].svg}</div></div>`; },
+    html() { const k = !this.exact && ME_ICONS[settings.meIcon] ? settings.meIcon : 'arrow'; if (k === 'van' && Van.on()) return '<div class="me me-van3d"></div>'; return `<div class="me me-${k}${this.heading == null ? ' no-heading' : ''}"><div class="me-rot">${ME_ICONS[k].svg}</div></div>`; },
     redraw() {
       if (!this.marker) return;
       this.marker.setHtml(this.html());
@@ -1160,13 +1161,29 @@
     /** Angezeigt wird der Punkt auf der Straße (nicht auf einem Gebäude). Im Stand bleibt er liegen, auch wenn das GPS etwas wandert. */
     snap(acc) {
       const a = this.anchor, p = this.pos;
+      if (this.exact) {                          // ganz nah dran: echter Standort; im Stand nur kleines GPS-Zittern (bis 5 m) weglassen
+        if (a && this.show && p.speed < 1 && Geo.haversine(this.show.lat, this.show.lon, p.lat, p.lon) < 5) return;
+        this.show = { lat: p.lat, lon: p.lon, heading: null, snapped: false }; this.anchor = { lat: p.lat, lon: p.lon };
+        return;
+      }
       if (a && this.show && this.show.snapped && p.speed < 1 && Geo.haversine(a.lat, a.lon, p.lat, p.lon) < Math.max(12, Math.min(acc || 0, 40))) return;
       this.show = snapRoad(p, this.heading); this.anchor = this.show.snapped ? { lat: p.lat, lon: p.lon } : null;
       if (this.show.heading != null) this.roadHeading = this.show.heading;
     },
+    /** Zwei klare Stufen: normal steht das Fahrzeug auf der Straße, sehr nah (ab Zoom 18,5) zeigt ein Pfeil den echten Standort.
+        Zurück erst unter 18,2 – sonst würde es an der Grenze hin- und herspringen. */
+    exact: false,
+    zoomCheck() {
+      const z = Map_.map.gl.getZoom(), on = this.exact ? z >= 18.2 : z >= 18.5;
+      if (on === this.exact) return;
+      this.exact = on; this.anchor = null;
+      if (!this.pos || !this.marker) return;
+      this.snap(); this.redraw(); this.glide(this.show, 300);
+      clearTimeout(this.exactT); this.exactT = setTimeout(() => this.cam(400), 700);
+    },
     /** Karte fertig geladen: Standort nachträglich auf die Straße setzen, falls sie vorher noch fehlte */
     resnap() {
-      if (!this.pos || !this.marker || !this.show || this.show.snapped) return;
+      if (!this.pos || !this.marker || !this.show || this.show.snapped || this.exact) return;
       this.snap(); if (!this.show.snapped) return;
       this.glide(this.show, 0); this.rotate(); this.cam(400);
     },
