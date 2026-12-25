@@ -92,9 +92,16 @@
     return j;
   }
   /** Teil über die gemeinsame KI lesen; einmal wiederholen */
+  /** Fehlt in der Antwort ein Bild, werden die Bilder in zwei Hälften nochmal gelesen */
   async function sharedVision(frames, names) {
+    const j = await sharedOnce(frames, names);
+    if (j.images.length === frames.length || frames.length < 2) return j;
+    const h = Math.ceil(frames.length / 2), [x, y] = await Promise.all([sharedOnce(frames.slice(0, h), names), sharedOnce(frames.slice(h), names)]);
+    return { ...x, total: x.total || y.total || j.total, images: x.images.concat(y.images) };
+  }
+  async function sharedOnce(frames, names) {
     for (let i = 0; ; i++) {
-      try { const j = await shared('/video', { frames, names }, 60000); j.model = 'gemeinsame KI'; return j; }
+      try { const j = await shared('/bilder', { frames, names }, 60000); j.model = 'gemeinsame KI'; return j; }
       catch (e) { if (e.daily || i >= 1) throw e; await new Promise(r => setTimeout(r, 1500)); }
     }
   }
@@ -145,67 +152,88 @@ Aufgabe: Schreibe ALLE Paket-Zeilen der Liste in der Reihenfolge der Liste auf �
 Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer oder null,"street":"…","number":"…","name":"nur erstes Wort des Namens","kind":"Sendungsart kurz"}]}`;
 
   const norm = t => String(t || '').toLowerCase().replace(/ß/g, 'ss').replace(/str\.?\b/g, 'strasse').replace(/[^a-z0-9äöü]/g, '');
-  const rowKey = r => [r.n || '', norm(r.number), norm(r.street).slice(0, 8), norm(r.name).slice(0, 4), norm(r.kind).replace(/paket|dhl/g, '')].join('|');
-  const coreKey = r => [r.n || '', norm(r.number), norm(r.street).slice(0, 8)].join('|');
-
-  /** Zwei überlappende Teillisten zusammenfügen (Ende von a ≈ Anfang von b).
-      Verträgt einzelne falsch gelesene oder ausgelassene Zeilen am Rand: gesucht wird die beste Zuordnung, nicht die exakte. */
-  function mergeRows(a, b) {
-    if (!a.length) return b.slice(); if (!b.length) return a.slice();
-    const off = Math.max(0, a.length - 60), A = a.slice(off), n = A.length, m = Math.min(b.length, 60);
-    const same = (x, y) => {
-      if (norm(x.number) !== norm(y.number) || norm(x.street).slice(0, 6) !== norm(y.street).slice(0, 6)) return -4;
-      const p = norm(x.name).slice(0, 5), q = norm(y.name).slice(0, 5); let d = Math.abs(p.length - q.length); for (let i = 0; i < Math.min(p.length, q.length); i++) d += p[i] !== q[i];
-      return p && q && d > 1 ? -1 : 3;                                          // gleiche Adresse, anderer Name = meist ein weiteres Paket
-    };
-    const GAP = -1.5, D = Array.from({ length: n + 1 }, () => new Float64Array(m + 1)), W = Array.from({ length: n + 1 }, () => new Uint8Array(m + 1));
-    for (let y = 1; y <= m; y++) { D[0][y] = y * GAP; W[0][y] = 2; }              // Anfang von a darf frei übrig bleiben (Spalte 0 = 0)
+  /* Zeilen: { a, b: die zwei kleinen Zahlen links (a fängt mitten in der Liste neu an – kein Schlüssel!), street, number, name, kind, votes } */
+  const near = (p, q) => {                                                         // höchstens wenige Buchstaben verschieden
+    if (p === q) return true; if (!p || !q) return false;
+    if (p.slice(0, 5) === q.slice(0, 5) && Math.abs(p.length - q.length) <= 2) return true;
+    if (Math.abs(p.length - q.length) > 1) return false;
+    let d = 0; for (let i = 0; i < Math.max(p.length, q.length); i++) d += p[i] !== q[i]; return d <= 2;
+  };
+  const nm = r => norm(r.name).slice(0, 6), pos = r => r.a && r.b ? r.a + '/' + r.b : '';
+  const nameFits = (x, y) => { const p = nm(x), q = nm(y); if (!p || !q) return 0; const l = Math.min(p.length, q.length); let d = 0; for (let i = 0; i < l; i++) d += p[i] !== q[i]; return d <= 1 ? 1 : -1; };
+  /** Ist es dieselbe Zeile? > 0 = ja */
+  function same(x, y) {
+    const num = norm(x.number) === norm(y.number), str = near(norm(x.street), norm(y.street)), f = nameFits(x, y), P = pos(x), Q = pos(y);
+    if (num && str) { if (f < 0) return -2; return 3 + f + (P && P === Q ? 1 : 0) - (x.kind && y.kind && norm(x.kind) !== norm(y.kind) ? 1 : 0); }
+    return f > 0 && P && P === Q && (num || str) ? 1.5 : -4;                       // Straße oder Nummer verlesen, Rest passt
+  }
+  const vote = (x, y) => { const v = { ...(x.votes || { [x.street + '|' + x.number]: 1 }) }; for (const [k, c] of Object.entries(y.votes || { [y.street + '|' + y.number]: 1 })) v[k] = (v[k] || 0) + c; return { ...x, a: x.a || y.a, b: x.b || y.b, name: (y.name || '').length > (x.name || '').length ? y.name : x.name, votes: v }; };
+  /** Beste Zuordnung von b am Ende von a. b darf hinten überstehen (weiter gescrollt) oder ganz in a liegen (kurz zurück). */
+  function align(a, b) {
+    const off = Math.max(0, a.length - 60), A = a.slice(off), n = A.length, m = b.length, GAP = -1.5;
+    const D = Array.from({ length: n + 1 }, () => new Float64Array(m + 1)), W = Array.from({ length: n + 1 }, () => new Uint8Array(m + 1));
+    for (let y = 1; y <= m; y++) { D[0][y] = y * GAP; W[0][y] = 2; }
     for (let x = 1; x <= n; x++) for (let y = 1; y <= m; y++) {
       const d = D[x - 1][y - 1] + same(A[x - 1], b[y - 1]), u = D[x - 1][y] + GAP, l = D[x][y - 1] + GAP;
       D[x][y] = Math.max(d, u, l); W[x][y] = D[x][y] === d ? 1 : D[x][y] === u ? 3 : 2;
     }
-    let y = 0; for (let k = 1; k <= m; k++) if (D[n][k] > D[n][y]) y = k;         // Rest von b darf frei übrig bleiben
-    if (!y) return a.concat(b);
-    let x = n; const mid = [], rest = b.slice(y);
+    let ex = n, ey = 0; for (let y = 1; y <= m; y++) if (D[n][y] > D[ex][ey]) ey = y;
+    for (let x = 1; x < n; x++) if (D[x][m] > D[ex][ey]) { ex = x; ey = m; }
+    let x = ex, y = ey, hits = 0; const mid = [];
     while (y > 0) {
-      if (x > 0 && W[x][y] === 1) { x--; y--; mid.push(A[x]); if (same(A[x], b[y]) < 0) mid.splice(mid.length - 1, 0, b[y]); }
+      if (x > 0 && W[x][y] === 1) { x--; y--; if (same(A[x], b[y]) > 0) { mid.push(vote(A[x], b[y])); hits++; } else mid.push(b[y], A[x]); }
       else if (x > 0 && W[x][y] === 3) mid.push(A[--x]);
       else mid.push(b[--y]);
     }
-    return a.slice(0, off + x).concat(mid.reverse(), rest);
+    return { hits, rows: a.slice(0, off + x).concat(mid.reverse(), A.slice(ex), b.slice(ey)) };
   }
-  /** Teillisten verbinden – auch wenn ein Teil später nachgefilmt wurde. Die Stopp-Nummer sagt, welche Zeilen zusammengehören:
-      Steht ein Stopp in beiden Teilen, zählt die größere Paketzahl. Ohne Stopp-Nummern: nur Überlappung am Rand. */
+  function mergeRows(a, b) { if (!a.length) return b.slice(); if (!b.length) return a.slice(); return align(a, b).rows; }
+  /** Teillisten verbinden. Schließen sie nicht aneinander an (später nachgefilmt), wird über Adresse + Name abgeglichen und an der passenden Stelle eingefügt. */
   function join(a, b) {
     if (!a.length) return b.slice(); if (!b.length) return a.slice();
-    const many = L => L.filter(r => +r.n > 0).length >= L.length * .8;
-    if (!many(a) || !many(b)) return mergeRows(a, b);
-    const key = r => +r.n > 0 ? +r.n + '|' + norm(r.number) : '|' + norm(r.number) + '|' + norm(r.street).slice(0, 8);
-    const group = L => { const m = new Map(); L.forEach(r => { const k = key(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }); return m; };
-    const A = group(a), B = group(b), lastA = key(a[a.length - 1]), firstB = key(b[0]);
-    const out = [...A].map(([k, rows]) => {
-      const o = B.get(k); if (!o) return rows;
-      let res = o.length > rows.length ? o : rows;
-      if (k === lastA && k === firstB) {          // Stopp genau an der Schnittstelle: beide Hälften zusammenzählen, Gleiches nur einmal
-        const left = o.slice(); rows.forEach(r => { const i = left.findIndex(x => rowKey(x) === rowKey(r)); if (i >= 0) left.splice(i, 1); });
-        if (rows.length + left.length > res.length && left.length < o.length) res = rows.concat(left);
-      }
-      return res;
-    });
-    B.forEach((rows, k) => {
-      if (A.has(k)) return;
-      const n = +rows[0].n || Infinity; let i = out.length;
-      while (i > 0 && (+out[i - 1][0].n || 0) > n) i--;
-      out.splice(i, 0, rows);
-    });
-    return out.flat();
+    const r = align(a, b), used = new Set(), at = b.map(y => { const i = a.findIndex((x, i) => !used.has(i) && same(x, y) > 0); if (i >= 0) used.add(i); return i; });
+    if (r.hits >= used.size) return r.rows;
+    const out = a.map((x, i) => { const k = at.indexOf(i); return [k >= 0 ? vote(x, b[k]) : x]; }), head = [];
+    let last = -1; const first = at.find(i => i >= 0);
+    b.forEach((y, k) => { if (at[k] >= 0) last = at[k]; else if (last >= 0) out[last].push(y); else if (first > 0) out[first - 1].push(y); else head.push(y); });
+    return head.concat(out.flat());
   }
-  /** Lücken in den Stopp-Nummern, z. B. „12, 23–27“ */
-  function gaps(rows) {
-    const s = new Set(rows.map(r => +r.n).filter(n => n > 0 && n < 1000)); if (s.size < 5 || rows.filter(r => +r.n > 0).length < rows.length * .8) return '';
-    const max = Math.max(...s), out = [];
-    for (let i = 1; i <= max; i++) if (!s.has(i)) { let j = i; while (j < max && !s.has(j + 1)) j++; out.push(i === j ? `${i}` : `${i}–${j}`); i = j; }
-    return out.length > 8 ? '' : out.join(', ');
+  /** Ein Bild → Zeilen. Text „obere Zahl|untere Zahl|Straße|Hausnummer|Name|Art“; verrutschte Felder werden toleriert. */
+  function readImage(L) {
+    const rows = (Array.isArray(L) ? L : []).map(z => {
+      const f = String(z).split('|').map(v => v.trim()), i = f.findIndex((v, k) => /[a-zäöü]{3}/i.test(v) && !/^(paket|päckchen|dhl)\b/i.test(v) && /^\d/.test(f[k + 1] || ''));
+      if (i < 0) return null;
+      const n = f.slice(0, i).filter(v => /^\d+$/.test(v));
+      return clean({ a: n[0] || '', b: n[1] || '', street: f[i], number: f[i + 1], name: f[i + 2] || '', kind: f[i + 3] || '' });
+    }).filter(x => x && x.street && x.number && !/standort/i.test(x.kind));
+    // Oberste Zeile halb verdeckt: die KI rät dann gern (Name nur „…“ oder Kopie der nächsten Zeile mit anderen Zahlen)
+    if (rows.length && /^([.…\s]+$|paket|päckchen|dhl )/i.test(rows[0].name)) rows.shift();
+    // Dieselbe Sendung direkt zweimal, aber mit verschiedenen Zahlen links: die KI hat obere und untere Zahl als zwei Zeilen geschrieben. Echte Doppelte haben gleiche Zahlen.
+    const out = [];
+    for (const r of rows) {
+      const q = out[out.length - 1];
+      if (q && norm(q.name) && q.a !== r.a && ['street', 'number', 'name'].every(k => norm(q[k]) === norm(r[k]))) { if (r.b || !q.b) out[out.length - 1] = r.b ? r : { ...q, b: r.a }; } else out.push(r);
+    }
+    return out;
+  }
+  const clean = x => {
+    const m = String(x.number ?? '').trim().match(/^\d+(?:\s?[a-z](?![a-zäöüß]))?(?:\s?[-\/]\s?\d+(?:\s?[a-z](?![a-zäöüß]))?)?/i);      // „11, Beck“ → 11
+    const street = String(x.street || '').trim().replace(/str\.?$/i, s => s[0] === 'S' ? 'Straße' : 'straße');
+    return { ...x, street, number: m ? m[0].replace(/\s+/g, '').toLowerCase() : '' };
+  };
+  /** Fast gleich geschrieben: ein Buchstabe anders/zu viel oder zwei vertauscht */
+  const twin = (p, q) => {
+    if (p === q || Math.min(p.length, q.length) < 8 || Math.abs(p.length - q.length) > 1) return false;
+    let i = 0; while (p[i] === q[i]) i++; const r = p.slice(i), s = q.slice(i);
+    return r.slice(1) === s.slice(1) || r.slice(1) === s || r === s.slice(1) || (r[0] === s[1] && r[1] === s[0] && r.slice(2) === s.slice(2));
+  };
+  /** Am Ende entscheidet die Mehrheit der Lesungen – je Zeile und bei Straßennamen über die ganze Liste. names = bekannte Straßen des Zustellers */
+  function settle(rows, names) {
+    const known = new Set((names || []).map(norm));
+    const out = rows.map(r => { if (!r.votes) return r; const [k] = Object.entries(r.votes).sort((p, q) => q[1] - p[1])[0], i = k.lastIndexOf('|'); return { ...r, street: k.slice(0, i), number: k.slice(i + 1) }; });
+    const cnt = new Map(); rows.forEach(r => Object.entries(r.votes || { [r.street + '|' + r.number]: 1 }).forEach(([k, c]) => { const s = k.slice(0, k.lastIndexOf('|')); cnt.set(s, (cnt.get(s) || 0) + c); }));
+    const best = new Map(); for (const [s, c] of cnt) { let b = s, w = c + (known.has(norm(s)) ? 1e6 : 0); if (!known.has(norm(s))) for (const [q, d] of cnt) { const v = d + (known.has(norm(q)) ? 1e6 : 0); if (v > w && twin(norm(s), norm(q))) { b = q; w = v; } } best.set(s, b); }
+    return out.map(r => ({ ...r, street: best.get(r.street) || r.street }));
   }
   const parseJson = out => JSON.parse(String(out).replace(/^[\s\S]*?(\{)/, '$1').replace(/\}[^}]*$/, '}'));
 
@@ -297,16 +325,15 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer oder nu
     };
     await Promise.all(Array.from({ length: Math.min(groq ? 1 : 3, chunks.length) }, worker));     // Groq nacheinander
     let rows = [], total = null; const model = (res.find(r => r && r.model) || {}).model || '';
+    const totals = {};
     for (const r of res) {
-      const rs = (r.rows || []).filter(x => x && x.street && x.number != null).map(x => {
-        const m = String(x.number).trim().match(/^\d+(?:\s?[a-z](?![a-zäöüß]))?(?:\s?[-\/]\s?\d+(?:\s?[a-z](?![a-zäöüß]))?)?/i);      // „11, Beck“ → 11
-        return { ...x, number: m ? m[0].replace(/\s+/g, '') : '' };
-      }).filter(x => x.number);
-      rows = join(rows, rs);
-      if (+r.total > 0) total = Math.max(total || 0, +r.total);
+      const lists = r.images ? r.images.map(readImage) : [(r.rows || []).filter(Boolean).map(clean).filter(x => x.street && x.number)];
+      for (const L of lists) rows = mergeRows(rows, L);
+      if (+r.total > 0) totals[+r.total] = (totals[+r.total] || 0) + 1;
     }
+    total = +(Object.entries(totals).sort((p, q) => q[1] - p[1])[0] || [])[0] || null;
     return { total, rows, model };
   }
 
-  window.AI = { parse, test, video, join, gaps, _merge: mergeRows };
+  window.AI = { parse, test, video, join, settle, _merge: mergeRows, _read: readImage };
 })();

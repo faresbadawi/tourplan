@@ -2144,7 +2144,7 @@
     },
     camDone() { if (this.cam) this.cam.last(); this.camStop(); if (this.parts.length) this.refresh(); else { this.show('start'); toast('Video war zu kurz – bitte nochmal', 3000); } },
     /* ----- Ergebnis ----- */
-    merged() { const ok = this.parts.filter(p => p.st === 'ok'); return { rows: ok.reduce((a, p) => AI.join(a, p.res.rows), []), total: ok.reduce((a, p) => Math.max(a, p.res.total || 0), 0) || null, model: [...new Set(ok.map(p => p.res.model).filter(Boolean))].join(', ') }; },
+    merged() { const ok = this.parts.filter(p => p.st === 'ok'); return { rows: AI.settle(ok.reduce((a, p) => AI.join(a, p.res.rows), []), Geo.streetNames().map(s => s.n)), total: ok.reduce((a, p) => Math.max(a, p.res.total || 0), 0) || null, model: [...new Set(ok.map(p => p.res.model).filter(Boolean))].join(', ') }; },
     refresh() {
       if (this.cam) return;
       if (this.cutting || !this.parts.length) return;
@@ -2174,7 +2174,7 @@
       }
       this.lines = lines; this.groups = groups;
       const pk = res.rows.length, P = this.parts, open = P.filter(p => p.st === 'wait' || p.st === 'read'), bad = P.filter(p => p.st === 'err');
-      const ok = open.length || bad.length ? null : res.total ? res.total === pk : null, miss = ok === true ? '' : AI.gaps(res.rows);
+      const ok = open.length || bad.length ? null : res.total ? res.total === pk : null;
       const wait = open.find(p => p.msg);
       $('#vid-sum').innerHTML = `<div class="vs-nums"><span><b>${pk}</b> Pakete${res.total ? ` von ${res.total}` : ''}</span><span><b>${lines.length}</b> Stopps</span></div>
         ${open.length ? `<p class="vs-note"><span>${wait ? esc(wait.msg) : `KI liest noch … Teil ${P.length - open.length} von ${P.length} fertig`}</span></p>` : ''}
@@ -2182,7 +2182,6 @@
         ${ok === true ? `<p class="vs-ok">${ICON.check}<span>Stimmt mit dem Scanner überein (${res.total} Pakete)</span></p>`
           : ok === false ? `<p class="vs-warn">${ICON.warn}<span>${pk < res.total ? `Es fehlen <b>${res.total - pk}</b> Pakete. Nur den fehlenden Teil nachfilmen, die App fügt ihn ein.` : `Scanner zeigt <b>${res.total}</b> Pakete, gefunden ${pk} – bitte kurz prüfen.`}</span></p>`
           : open.length || bad.length || res.total ? '' : `<p class="vs-note"><span>Gesamtzahl war nicht zu sehen – bitte mit dem Scanner vergleichen</span></p>`}
-        ${miss && !open.length ? `<p class="vs-note"><span>Nicht gesehen: Stopp <b>${miss}</b></span></p>` : ''}
         ${res.model ? `<p class="tiny">Gelesen mit: ${esc(res.model)} · ${P.reduce((a, p) => a + (p.n || (p.frames || []).length), 0)} Bilder</p>` : ''}`;
       $('#vid-more').hidden = ok === true || !!open.length;
       $('#vid-add').disabled = !lines.length;

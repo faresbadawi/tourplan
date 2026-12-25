@@ -1,6 +1,7 @@
 // Cloudflare Worker „tourplan-ki“: gemeinsame KI für alle Nutzer der App, ohne eigenen Schlüssel.
 // Rechnet mit Workers AI (Freikontingent 10.000 Neuronen am Tag). Kein allgemeiner KI-Zugang: die Aufgaben stehen fest hier drin.
 //   POST /video  { frames: [JPEG-Daten-URL, …], names: [Straße, …] } → { total, rows, model }
+//   POST /bilder { frames, names } → { total, images: [[Zeile, …], …], model }
 //   POST /text   { text, names: [Straße, …] }                        → { stops, model }
 import { DurableObject } from 'cloudflare:workers';
 
@@ -25,6 +26,18 @@ Aufgabe: Schreibe ALLE Paket-Zeilen der Liste in der Reihenfolge der Liste auf �
 - Hausnummern mit Buchstaben genau übernehmen (1b, 3A → 3a). „Str.“ ausschreiben als „Straße“.
 - Steht irgendwo eine Gesamtzahl wie „146 Paket“, gib sie als total an, sonst null.
 Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer oder null,"street":"…","number":"…","name":"nur erstes Wort des Namens","kind":"Sendungsart kurz"}]}`;
+// Bildweise abschreiben; das Zusammensetzen macht die App (Reihenfolge + Mehrheit), das ist genauer als die KI zählen zu lassen
+const IMAGES = `Du bekommst nacheinander einzelne Bilder vom Bildschirm eines Zustellgeräts mit einer Liste von Sendungen. Schreibe für JEDES Bild einzeln ab, welche Zeilen darauf zu sehen sind, von oben nach unten.
+Aufbau einer Zeile: links bis zu zwei kleine Zahlen übereinander (oben und unten, können fehlen); rechts fett „Straße Hausnummer“, danach ein Komma und der Name; darunter die Sendungsart (z. B. Paket M, DHL Kleinpaket, Päckchen).
+Regeln:
+- Jede Zeile einzeln aufschreiben, auch wenn dieselbe Adresse mehrmals direkt untereinander steht.
+- Zeilen, die auf mehreren Bildern vorkommen, bei jedem Bild wieder aufschreiben. Nichts zusammenfassen, nichts ergänzen, was auf dem Bild nicht steht.
+- Zeilen weglassen, bei denen Straße oder Hausnummer abgeschnitten, vom Finger verdeckt oder doppelt verschwommen und nicht sicher lesbar sind.
+- „Zum Standort fahren“ (Depot), Knöpfe und Kopfzeile weglassen. Hinweise (zustellen, Achtung, PRIO, Merkkarte, Filial-Routing, Schwer) nicht aufschreiben.
+- Hausnummer genau mit Buchstaben (21a und 21d sind verschieden). „Str.“ als „Straße“ ausschreiben.
+- total: die Zahl direkt vor dem Wort „Paket“ in der Kopfzeile (z. B. „82 Paket“), sonst null.
+Jede Zeile als ein Text mit senkrechten Strichen: obere Zahl|untere Zahl|Straße|Hausnummer|Name|Sendungsart. Fehlt etwas, bleibt das Feld leer.
+Antworte nur mit JSON, ein Eintrag in images je Bild, in der Reihenfolge der Bilder: {"total":Zahl oder null,"images":[["4|2|Musterstraße|32c|Marianne Schmidt|Paket L","…"],["…"]]}`;
 const TEXT = `Du hilfst einem Paketzusteller in Deutschland. Er diktiert oder tippt Adressen; die Spracherkennung macht Fehler.
 Zerlege den Text in einzelne Zustell-Adressen.
 Regeln:
@@ -70,10 +83,10 @@ export default {
     const path = new URL(req.url).pathname;
     const names = (Array.isArray(b.names) ? b.names : []).filter(x => typeof x === 'string').slice(0, 450).map(x => x.slice(0, 60)).join('; ');
     let messages;
-    if (path === '/video') {
+    if (path === '/video' || path === '/bilder') {
       const f = b.frames;
       if (!Array.isArray(f) || !f.length || f.length > MAX_FRAMES || !f.every(x => typeof x === 'string' && x.startsWith('data:image/jpeg;base64,'))) return no(400, 'Bilder fehlen oder zu viele');
-      messages = [{ role: 'user', content: [{ type: 'text', text: VIDEO + (names ? `\nSchreibe jede Straße so ab, wie sie im Bild steht. Bekannte Straßen, nur als Hilfe bei schlecht lesbaren Buchstaben: ${names}` : '') }, ...f.map(url => ({ type: 'image_url', image_url: { url } }))] }];
+      messages = [{ role: 'user', content: [{ type: 'text', text: (path === '/video' ? VIDEO : IMAGES) + (names ? `\nSchreibe jede Straße so ab, wie sie im Bild steht. Bekannte Straßen, nur als Hilfe bei schlecht lesbaren Buchstaben: ${names}` : '') }, ...f.flatMap((url, i) => [...(path === '/bilder' ? [{ type: 'text', text: `Bild ${i + 1} von ${f.length}:` }] : []), { type: 'image_url', image_url: { url } }]), ...(path === '/bilder' ? [{ type: 'text', text: `Jetzt das JSON mit genau ${f.length} ${f.length > 1 ? 'Einträgen' : 'Eintrag'} in images: Bild 1${f.length > 1 ? ' bis Bild ' + f.length : ''}, jedes für sich, auch wenn sich Bilder stark ähneln.` }] : [])] }];
     } else if (path === '/text') {
       if (typeof b.text !== 'string' || !b.text.trim() || b.text.length > 4000) return no(400, 'Text fehlt oder zu lang');
       messages = [{ role: 'system', content: TEXT + (names || '(keine Liste)') }, { role: 'user', content: 'Text: ' + b.text }];
@@ -89,6 +102,7 @@ export default {
           const u = r.usage || {}, p = MODELS[model];
           used += u.neurons || (u.prompt_tokens || 3000) * p[0] + (u.completion_tokens || 1500) * p[1];
           const j = parse(r.response ?? r.choices?.[0]?.message?.content);
+          if (path === '/bilder') { if (!Array.isArray(j.images)) throw new Error('Antwort ohne Bilder'); return out(200, { total: +j.total || null, images: j.images, model, usage: u }); }
           return out(200, path === '/video' ? { total: +j.total || null, rows: Array.isArray(j.rows) ? j.rows : [], model, usage: u } : { stops: Array.isArray(j.stops) ? j.stops : [], model, usage: u });
         } catch (e) { last = e; }
       }
