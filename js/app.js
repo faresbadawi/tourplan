@@ -2016,7 +2016,7 @@
   const textKey = () => settings.aiKey || settings.geminiKey || '';
   const videoKey = () => settings.geminiKey || settings.aiKey || '';
   const Vid = {
-    run: 0, parts: [], PART: 30, OVER: 2,
+    run: 0, parts: [], PART: 10, OVER: 0,
     open() {
       if (!$('#quick').hidden) closeQuick();
       if (this.parts.length) this.refresh(); else this.show('start');       // angefangene Aufnahme bleibt erhalten
@@ -2082,12 +2082,12 @@
       if (bad) toast(bad, 4500);
       if (this.parts.length) this.refresh(); else this.show('start');
     },
-    /** Bilder in Teile schneiden; Nachbarteile überlappen um 2 Bilder */
+    /** Bilder in Teile schneiden; die Bilder selbst überlappen schon */
     split(fr) { for (let i = 0; i < fr.length; i += this.PART - this.OVER) { this.addPart(fr.slice(i, i + this.PART)); if (i + this.PART >= fr.length) break; } },
     addPart(frames) { if (frames.length) { this.parts.push({ frames, st: 'wait', msg: '' }); this.pump(); } },
     /** Teile lesen: Gemini zwei gleichzeitig, Groq nacheinander */
     pump() {
-      const key = videoKey(), max = 2, run = this.run;
+      const key = videoKey(), max = 3, run = this.run;
       while (this.parts.filter(p => p.st === 'read').length < max) {
         const p = this.parts.find(x => x.st === 'wait'); if (!p) break;
         p.st = 'read'; p.msg = '';
@@ -2102,10 +2102,10 @@
     async camStart() {
       this.buf = []; this.fresh = 0; this.base = this.parts.length;
       const box = $('#cam'); box.hidden = false; box.classList.remove('rec', 'fast'); this.camClock(0); $('#cam-tip').textContent = 'Ganze Liste in den Rahmen halten';
-      const cam = this.cam = new ScanCam({ video: $('#cam-video'), frame: $('#cam-frame'), width: 900,
+      const cam = this.cam = new ScanCam({ video: $('#cam-video'), frame: $('#cam-frame'), width: 1000,
         onFrame: f => {
           this.buf.push(f); this.fresh++;
-          if (this.buf.length >= this.PART) { this.addPart(this.buf); this.buf = this.buf.slice(-this.OVER); this.fresh = 0; }      // Teil voll → im Hintergrund schon lesen
+          if (this.buf.length >= this.PART) { this.addPart(this.buf); this.buf = this.OVER ? this.buf.slice(-this.OVER) : []; this.fresh = 0; }      // Teil voll → im Hintergrund schon lesen
         },
         onFast: on => { if (box.classList.contains('fast') !== on) { box.classList.toggle('fast', on); $('#cam-tip').textContent = on ? 'Langsamer' : 'Langsam nach unten scrollen'; } } });
       try { await cam.start(); if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { if (this.cam === cam) this.camLock = l; else l.release(); }).catch(() => {}); }
@@ -2142,7 +2142,7 @@
       if (this.buf && this.fresh) this.addPart(this.buf);
       this.buf = []; this.fresh = 0;
     },
-    camDone() { this.camStop(); if (this.parts.length) this.refresh(); else { this.show('start'); toast('Video war zu kurz – bitte nochmal', 3000); } },
+    camDone() { if (this.cam) this.cam.last(); this.camStop(); if (this.parts.length) this.refresh(); else { this.show('start'); toast('Video war zu kurz – bitte nochmal', 3000); } },
     /* ----- Ergebnis ----- */
     merged() { const ok = this.parts.filter(p => p.st === 'ok'); return { rows: ok.reduce((a, p) => AI.join(a, p.res.rows), []), total: ok.reduce((a, p) => Math.max(a, p.res.total || 0), 0) || null, model: [...new Set(ok.map(p => p.res.model).filter(Boolean))].join(', ') }; },
     refresh() {
@@ -2183,7 +2183,7 @@
           : ok === false ? `<p class="vs-warn">${ICON.warn}<span>${pk < res.total ? `Es fehlen <b>${res.total - pk}</b> Pakete. Nur den fehlenden Teil nachfilmen, die App fügt ihn ein.` : `Scanner zeigt <b>${res.total}</b> Pakete, gefunden ${pk} – bitte kurz prüfen.`}</span></p>`
           : open.length || bad.length || res.total ? '' : `<p class="vs-note"><span>Gesamtzahl war nicht zu sehen – bitte mit dem Scanner vergleichen</span></p>`}
         ${miss && !open.length ? `<p class="vs-note"><span>Nicht gesehen: Stopp <b>${miss}</b></span></p>` : ''}
-        ${res.model ? `<p class="tiny">Gelesen mit ${esc(res.model)}</p>` : ''}`;
+        ${res.model ? `<p class="tiny">Gelesen mit: ${esc(res.model)} · ${P.reduce((a, p) => a + (p.n || (p.frames || []).length), 0)} Bilder</p>` : ''}`;
       $('#vid-more').hidden = ok === true || !!open.length;
       $('#vid-add').disabled = !lines.length;
       $('#vid-add').textContent = open.length || bad.length ? 'Schon übernehmen' : 'Übernehmen';

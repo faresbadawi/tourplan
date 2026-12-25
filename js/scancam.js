@@ -1,9 +1,10 @@
 /* Kamera zum Abfilmen der Paketliste: Vorschau → begin() → Aufnahme → stop().
    Statt einer Videodatei entstehen gleich scharfe Einzelbilder. Alle ~120 ms wird ein kleines Graubild verglichen: Wie weit ist die Liste gewandert? Ist das Bild scharf?
-   Ein Bild wird behalten, sobald die Liste gut ein Drittel des Rahmens weiter ist – so überlappen alle Bilder. */
+   Fest alle EVERY ms ein Bild (blasse, verwackelte Bilder täuschen die Bewegungserkennung), dazu sofort eines, wenn die Liste erkennbar gut ein Drittel weiter ist. */
 (function () {
   const W = 96, H = 144;                         // kleines Graubild des Rahmens
   const FAST = .6, SLOW = .05;                   // Tempo in Rahmenhöhen pro Sekunde
+  const EVERY = 1100;                            // ms, spätestens dann ein neues Bild
   const STEP = .38, MAXSTEP = .55;                // neues Bild spätestens nach so viel Weg
 
   /** Wie weit ist das Bild gewandert? Vergleicht den mittleren Bereich (Kopf- und Fußzeile des Geräts stehen still).
@@ -30,7 +31,7 @@
 
   class ScanCam {
     /** video: <video>, frame: Rahmen-Element darüber, width: Bildbreite; onFrame(jpeg), onFast(ja/nein) */
-    constructor({ video, frame, width = 900, onFrame, onFast }) { Object.assign(this, { video, frame, width, onFrame, onFast }); this.on = false; }
+    constructor({ video, frame, width = 1000, onFrame, onFast }) { Object.assign(this, { video, frame, width, onFrame, onFast }); this.on = false; }
     async start() {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Kamera wird hier nicht unterstützt');
       const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
@@ -45,6 +46,8 @@
       this.reset(); this.on = true; this.loop();
     }
     reset() { this.prev = null; this.pos = 0; this.saved = null; this.top = 0; this.v = 0; this.stillT = this.t0 = performance.now(); this.lost = 0; this.force = false; this.fastT = -1e9; this.count = 0; }
+    /** Letztes Bild beim Stoppen: das Ende der Liste */
+    last() { if (this.rec && this.on && this.video.videoWidth) { try { this.save(this.crop()); } catch (_) {} } }
     begin() { this.reset(); this.rec = true; }
     stop() { this.dead = true; this.on = false; clearTimeout(this.timer); if (this.stream) this.stream.getTracks().forEach(t => t.stop()); this.stream = null; this.video.srcObject = null; }
     /** Rahmen auf dem Bildschirm → Ausschnitt im Kamerabild (Video füllt die Fläche, object-fit: cover) */
@@ -79,15 +82,17 @@
       if (this.lost >= 2 || unsure || way > MAXSTEP * 1.4) this.force = true;            // Weg unklar → sofort ein neues Bild
       if (this.saved == null) { if (sharp || t - this.t0 > 700) this.save(c); }
       else if (!this.lost && ((way >= STEP && sharp) || way >= MAXSTEP || (this.force && sharp))) this.save(c);
-      else if (way > .04 && sharp && t - this.stillT > 500) this.save(c);                  // stehen geblieben: letzte Zeilen mitnehmen
+      else if (t - this.savedT > EVERY && (sharp || t - this.savedT > EVERY + 350)) this.save(c);      // möglichst scharf, sonst trotzdem
       if (this.v > FAST) this.fastT = t;
       this.onFast(t - this.fastT < 900);
     }
+    /** Gespeichert wird mehr als der Rahmen: volle Breite und etwas Rand oben/unten – sonst fehlen bei schiefer Haltung Stopp-Nummern oder die Gesamtzahl */
     save(c) {
+      const V = this.video, pad = c.h * .1, y0 = Math.max(0, c.y - pad); c = { x: 0, y: y0, w: V.videoWidth, h: Math.min(V.videoHeight, c.y + c.h + pad) - y0 };
       const w = Math.round(Math.min(this.width, c.w)), h = Math.round(c.h * w / c.w);
       if (this.big.width !== w || this.big.height !== h) { this.big.width = w; this.big.height = h; }
       this.big.getContext('2d').drawImage(this.video, c.x, c.y, c.w, c.h, 0, 0, w, h);
-      this.saved = this.pos; this.force = false; this.count++;
+      this.saved = this.pos; this.savedT = performance.now(); this.force = false; this.count++;
       this.onFrame(this.big.toDataURL('image/jpeg', .8));
     }
   }

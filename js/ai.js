@@ -298,7 +298,10 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer oder nu
     await Promise.all(Array.from({ length: Math.min(groq ? 1 : 3, chunks.length) }, worker));     // Groq nacheinander
     let rows = [], total = null; const model = (res.find(r => r && r.model) || {}).model || '';
     for (const r of res) {
-      const rs = (r.rows || []).filter(x => x && x.street && x.number != null && String(x.number).trim());
+      const rs = (r.rows || []).filter(x => x && x.street && x.number != null).map(x => {
+        const m = String(x.number).trim().match(/^\d+(?:\s?[a-z](?![a-zäöüß]))?(?:\s?[-\/]\s?\d+(?:\s?[a-z](?![a-zäöüß]))?)?/i);      // „11, Beck“ → 11
+        return { ...x, number: m ? m[0].replace(/\s+/g, '') : '' };
+      }).filter(x => x.number);
       rows = join(rows, rs);
       if (+r.total > 0) total = Math.max(total || 0, +r.total);
     }

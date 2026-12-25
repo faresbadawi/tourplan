@@ -10,7 +10,7 @@ const MODELS = {
   '@cf/google/gemma-4-26b-a4b-it': [0.0091, 0.0273],
 };
 const DAY = 9000;            // Neuronen am Tag für alle zusammen – bleibt unter dem Freikontingent, also nie Kosten
-const PER_IP = 3000;         // Neuronen am Tag je Anschluss (mehrere lange Touren)
+const PER_IP = 6000;         // Neuronen am Tag je Anschluss (mehrere lange Touren)
 const RESERVE = 60;          // wird vor jeder Anfrage vorgemerkt, danach durch den echten Verbrauch ersetzt
 const MAX_FRAMES = 6, MAX_BODY = 3e6;
 
