@@ -164,7 +164,7 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer oder nu
   /** Ist es dieselbe Zeile? > 0 = ja */
   function same(x, y) {
     const num = norm(x.number) === norm(y.number), str = near(norm(x.street), norm(y.street)), f = nameFits(x, y), P = pos(x), Q = pos(y);
-    if (num && str) { if (f < 0) return -2; return 3 + f + (P && P === Q ? 1 : 0) - (x.kind && y.kind && norm(x.kind) !== norm(y.kind) ? 1 : 0); }
+    if (num && str) { if (f < 0) return -2; return 3 + f + (P && P === Q ? 1 : 0) - (x.kind && y.kind && norm(x.kind) !== norm(y.kind) ? 1 : 0) - (!x.mid !== !y.mid ? .1 : 0); }      // bei Gleichstand sichere Zeile zu sicherer Zeile
     return f > 0 && P && P === Q && (num || str) ? 1.5 : -4;                       // Straße oder Nummer verlesen, Rest passt
   }
   const vote = (x, y) => { const v = { ...(x.votes || { [x.street + '|' + x.number]: 1 }) }; for (const [k, c] of Object.entries(y.votes || { [y.street + '|' + y.number]: 1 })) v[k] = (v[k] || 0) + c; return { ...x, a: x.a || y.a, b: x.b || y.b, mid: (x.mid || 0) + (y.mid || 0), name: (y.name || '').length > (x.name || '').length ? y.name : x.name, votes: v }; };
