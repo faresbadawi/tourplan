@@ -170,11 +170,11 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer oder nu
   const vote = (x, y) => { const v = { ...(x.votes || { [x.street + '|' + x.number]: 1 }) }; for (const [k, c] of Object.entries(y.votes || { [y.street + '|' + y.number]: 1 })) v[k] = (v[k] || 0) + c; return { ...x, a: x.a || y.a, b: x.b || y.b, mid: (x.mid || 0) + (y.mid || 0), name: (y.name || '').length > (x.name || '').length ? y.name : x.name, votes: v }; };
   /** Beste Zuordnung von b am Ende von a. b darf hinten überstehen (weiter gescrollt) oder ganz in a liegen (kurz zurück). */
   function align(a, b) {
-    const off = Math.max(0, a.length - 60), A = a.slice(off), n = A.length, m = b.length, GAP = -1.5;
+    const off = Math.max(0, a.length - 60), A = a.slice(off), n = A.length, m = b.length, GAP = -1.5, gb = r => r.mid === 0 ? -.05 : GAP;      // unsichere Randzeile darf leicht übersprungen werden
     const D = Array.from({ length: n + 1 }, () => new Float64Array(m + 1)), W = Array.from({ length: n + 1 }, () => new Uint8Array(m + 1));
-    for (let y = 1; y <= m; y++) { D[0][y] = y * GAP; W[0][y] = 2; }
+    for (let y = 1; y <= m; y++) { D[0][y] = D[0][y - 1] + gb(b[y - 1]); W[0][y] = 2; }
     for (let x = 1; x <= n; x++) for (let y = 1; y <= m; y++) {
-      const d = D[x - 1][y - 1] + same(A[x - 1], b[y - 1]), u = D[x - 1][y] + GAP, l = D[x][y - 1] + GAP;
+      const d = D[x - 1][y - 1] + same(A[x - 1], b[y - 1]), u = D[x - 1][y] + GAP, l = D[x][y - 1] + gb(b[y - 1]);
       D[x][y] = Math.max(d, u, l); W[x][y] = D[x][y] === d ? 1 : D[x][y] === u ? 3 : 2;
     }
     let ex = n, ey = 0; for (let y = 1; y <= m; y++) if (D[n][y] > D[ex][ey]) ey = y;
