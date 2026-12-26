@@ -167,7 +167,7 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer oder nu
     if (num && str) { if (f < 0) return -2; return 3 + f + (P && P === Q ? 1 : 0) - (x.kind && y.kind && norm(x.kind) !== norm(y.kind) ? 1 : 0); }
     return f > 0 && P && P === Q && (num || str) ? 1.5 : -4;                       // Straße oder Nummer verlesen, Rest passt
   }
-  const vote = (x, y) => { const v = { ...(x.votes || { [x.street + '|' + x.number]: 1 }) }; for (const [k, c] of Object.entries(y.votes || { [y.street + '|' + y.number]: 1 })) v[k] = (v[k] || 0) + c; return { ...x, a: x.a || y.a, b: x.b || y.b, name: (y.name || '').length > (x.name || '').length ? y.name : x.name, votes: v }; };
+  const vote = (x, y) => { const v = { ...(x.votes || { [x.street + '|' + x.number]: 1 }) }; for (const [k, c] of Object.entries(y.votes || { [y.street + '|' + y.number]: 1 })) v[k] = (v[k] || 0) + c; return { ...x, a: x.a || y.a, b: x.b || y.b, mid: (x.mid || 0) + (y.mid || 0), name: (y.name || '').length > (x.name || '').length ? y.name : x.name, votes: v }; };
   /** Beste Zuordnung von b am Ende von a. b darf hinten überstehen (weiter gescrollt) oder ganz in a liegen (kurz zurück). */
   function align(a, b) {
     const off = Math.max(0, a.length - 60), A = a.slice(off), n = A.length, m = b.length, GAP = -1.5;
@@ -205,7 +205,7 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer oder nu
       if (i < 0) return null;
       const n = f.slice(0, i).filter(v => /^\d+$/.test(v));
       return clean({ a: n[0] || '', b: n[1] || '', street: f[i], number: f[i + 1], name: f[i + 2] || '', kind: f[i + 3] || '' });
-    }).filter(x => x && x.street && x.number && !/standort/i.test(x.kind));
+    }).filter(x => x && x.street && x.number && !/standort/i.test(x.kind + x.name) && (x.a || x.name || x.kind));      // ohne alles = „Zum Standort fahren“ (Depot)
     // Oberste Zeile halb verdeckt: die KI rät dann gern (Name nur „…“ oder Kopie der nächsten Zeile mit anderen Zahlen)
     if (rows.length && /^([.…\s]+$|paket|päckchen|dhl )/i.test(rows[0].name)) rows.shift();
     // Dieselbe Sendung direkt zweimal, aber mit verschiedenen Zahlen links: die KI hat obere und untere Zahl als zwei Zeilen geschrieben. Echte Doppelte haben gleiche Zahlen.
@@ -214,6 +214,7 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer oder nu
       const q = out[out.length - 1];
       if (q && norm(q.name) && q.a !== r.a && ['street', 'number', 'name'].every(k => norm(q[k]) === norm(r[k]))) { if (r.b || !q.b) out[out.length - 1] = r.b ? r : { ...q, b: r.a }; } else out.push(r);
     }
+    out.forEach((r, i) => { r.mid = i ? 1 : 0; });                                  // mitten im Bild gesehen = sicher; nur ganz oben = vielleicht halb verdeckt und geraten
     return out;
   }
   const clean = x => {
@@ -221,6 +222,13 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer oder nu
     const street = String(x.street || '').trim().replace(/str\.?$/i, s => s[0] === 'S' ? 'Straße' : 'straße');
     return { ...x, street, number: m ? m[0].replace(/\s+/g, '').toLowerCase() : '' };
   };
+  /** Mehr Zeilen als der Scanner anzeigt: zuerst die streichen, die nie mitten im Bild zu sehen waren */
+  function trim(rows, total) {
+    const over = total ? rows.length - total : 0; if (over <= 0) return rows;
+    const sum = r => Object.values(r.votes || { x: 1 }).reduce((a, c) => a + c, 0);
+    const weak = rows.map((r, i) => ({ r, i })).filter(o => o.i && o.r.mid === 0).sort((p, q) => sum(p.r) - sum(q.r)).slice(0, over), out = new Set(weak.map(o => o.i));
+    return rows.filter((r, i) => !out.has(i));
+  }
   /** Fast gleich geschrieben: ein Buchstabe anders/zu viel oder zwei vertauscht */
   const twin = (p, q) => {
     if (p === q || Math.min(p.length, q.length) < 8 || Math.abs(p.length - q.length) > 1) return false;
@@ -335,5 +343,5 @@ Antworte nur mit JSON: {"total":Zahl oder null,"rows":[{"n":Stopp-Nummer oder nu
     return { total, rows, model };
   }
 
-  window.AI = { parse, test, video, join, settle, _merge: mergeRows, _read: readImage };
+  window.AI = { parse, test, video, join, settle, trim, _merge: mergeRows, _read: readImage };
 })();

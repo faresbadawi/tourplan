@@ -2023,9 +2023,33 @@
       $('#vid').hidden = false;
     },
     close() { this.camStop(); if (this.cutting) { this.run++; this.cutting = false; } $('#vid').hidden = true; },
-    clear() { this.run++; this.parts = []; this.lines = []; this.groups = new Map(); this.cutting = false; $('#vid-lines').value = ''; },
-    show(w) { ['start', 'work', 'result'].forEach(k => { $('#vid-' + k).hidden = k !== w; }); },
-    state(t, f) { $('#vid-state').textContent = t; if (f != null) $('#vid-fill').style.width = Math.round(Math.max(0, Math.min(1, f)) * 100) + '%'; },
+    clear() { this.run++; this.checked = false; this.again = null; this.readT = 0; this.parts = []; this.lines = []; this.groups = new Map(); this.cutting = false; $('#vid-lines').value = ''; },
+    show(w) {
+      ['start', 'work', 'result'].forEach(k => { $('#vid-' + k).hidden = k !== w; });
+      clearInterval(this.tick); this.tick = null;
+      if (w === 'work') { this.tick = setInterval(() => this.draw(), 400); this.draw(); } else this.pct = 0;
+    },
+    /* ----- Fortschritt: Bilder holen 0–30 %, lesen 30–92 %, nachprüfen 92–99 % ----- */
+    WAVE: 17,                         // Sekunden, bis drei Teile gleichzeitig gelesen sind (Erfahrungswert, wird unterwegs angepasst)
+    progress() {
+      const now = Date.now(), wave = this.wave || this.WAVE;
+      if (this.cutting) {
+        const f = this.cutF || 0, el = (now - this.cutT) / 1000, rest = f > .05 ? el / f * (1 - f) : null;
+        return { step: 0, f: .3 * f, left: rest == null ? null : rest + Math.ceil((this.dur || 30) / this.PART / 3) * wave, msg: this.cutMsg || '' };
+      }
+      const P = this.parts, n = P.length || 1, done = P.filter(p => p.st === 'ok' || p.st === 'err').length, el = (now - (this.readT || now)) / 1000;
+      const all = Math.ceil((n - (this.readDone || 0)) / 3) * wave, busy = P.filter(p => p.st === 'read').length;
+      const f = Math.min(.98, Math.max(done / n, Math.min((this.readDone || 0) / n + (1 - (this.readDone || 0) / n) * el / all, (done + busy * .9) / n)));
+      const w = P.find(p => p.msg && p.st === 'read');
+      return { step: this.again ? 2 : 1, f: this.again ? .92 + .07 * f : .3 + .62 * f, left: all - el, msg: w ? w.msg : this.again ? 'Die Zahl passt noch nicht zum Scanner – ich lese die Bilder nochmal' : '' };
+    },
+    draw() {
+      const p = this.progress(), v = this.pct = Math.max(this.pct || 0, Math.min(99, Math.round(p.f * 100)));      // läuft nie zurück
+      $('#vid-pct').textContent = v + ' %'; $('#vid-fill').style.width = v + '%'; $('#vid-bar').setAttribute('aria-valuenow', v);
+      $('#vid-left').textContent = p.left == null ? '' : p.left < 5 ? 'gleich fertig' : p.left > 90 ? `noch etwa ${Math.ceil(p.left / 60)} Minuten` : `noch etwa ${Math.ceil(p.left / 5) * 5} Sekunden`;
+      if ($('#vid-state').textContent !== p.msg) $('#vid-state').textContent = p.msg;
+      [...$('#vid-steps').children].forEach((li, i) => { li.className = i < p.step ? 'ok' : i === p.step ? 'on' : ''; });
+    },
     /** Video-Datei → JPEG-Bilder (Daten-URLs) */
     async frames(file, run) {
       const url = URL.createObjectURL(file);
@@ -2035,6 +2059,7 @@
         let dur = v.duration;
         if (!isFinite(dur)) { v.currentTime = 1e7; await new Promise(r => { v.onseeked = r; setTimeout(r, 3000); }); dur = v.duration; }
         if (!isFinite(dur) || dur <= 0) throw new Error('Videolänge unbekannt');
+        this.dur = dur;
         const W = Math.min(720, v.videoWidth || 720), H = Math.round((v.videoHeight || 1280) * W / (v.videoWidth || 720));
         const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', { willReadFrequently: true })]; };
         const [ca, xa] = mk(W, H), [cb, xb] = mk(W, H);
@@ -2058,7 +2083,7 @@
           const g = gray(x), sc = sharp(g);
           if (t > winEnd) { keep(); winEnd += 1.0; }
           if (!best || sc > best.sc) { best = { c, g, sc }; flip = !flip; }
-          this.state(`Bilder ausschneiden … ${Math.round(t / dur * 100)} %`, t / dur * .35);
+          this.cutF = (this.cutI + t / dur) / this.cutN;
         }
         keep();
         return out;
@@ -2068,10 +2093,10 @@
     async go(files) {
       files = [...(files || [])]; if (!files.length) return;
       const run = this.run; let bad = '';
-      this.cutting = true; this.show('work'); $('#vid-img').removeAttribute('src');
+      this.cutting = true; this.cutT = Date.now(); this.cutF = 0; this.cutN = files.length; this.cutMsg = ''; this.pct = 0; $('#vid-img').removeAttribute('src'); this.show('work');
       for (let i = 0; i < files.length; i++) {
         try {
-          this.state(files.length > 1 ? `Video ${i + 1} von ${files.length} wird geöffnet …` : 'Video wird geöffnet …', 0);
+          this.cutI = i; this.cutMsg = files.length > 1 ? `Video ${i + 1} von ${files.length}` : '';
           const fr = await this.frames(files[i], run);
           if (this.run !== run) return;
           if (!fr.length) throw new Error('Keine Bilder im Video gefunden');
@@ -2084,20 +2109,21 @@
     },
     /** Bilder in Teile schneiden; die Bilder selbst überlappen schon */
     split(fr) { for (let i = 0; i < fr.length; i += this.PART - this.OVER) { this.addPart(fr.slice(i, i + this.PART)); if (i + this.PART >= fr.length) break; } },
-    addPart(frames) { if (frames.length) { this.parts.push({ frames, st: 'wait', msg: '' }); this.pump(); } },
+    addPart(frames) { if (frames.length) { this.checked = false; this.parts.push({ frames, st: 'wait', msg: '' }); this.pump(); } },
     /** Teile lesen: Gemini zwei gleichzeitig, Groq nacheinander */
     pump() {
       const key = videoKey(), max = 3, run = this.run;
       while (this.parts.filter(p => p.st === 'read').length < max) {
         const p = this.parts.find(x => x.st === 'wait'); if (!p) break;
-        p.st = 'read'; p.msg = '';
+        p.st = 'read'; p.msg = ''; const t0 = Date.now();
         AI.video(p.frames, key, Geo.streetNames(), (d, n, msg) => { if (this.run === run) { p.msg = msg || ''; this.refresh(); } })
-          .then(r => { p.st = 'ok'; p.res = r; p.n = p.frames.length; p.frames = null; }, e => { p.st = 'err'; p.msg = e.message || 'nicht gelesen'; })
+          .then(r => { p.st = 'ok'; p.res = r; const w = (Date.now() - t0) / 1000; this.wave = this.wave ? this.wave * .6 + w * .4 : w; },
+            e => { p.msg = e.message || 'nicht gelesen'; if (!e.daily && !p.twice) { p.twice = true; p.st = 'wait'; } else p.st = 'err'; })      // ein zweiter Versuch von selbst
           .then(() => { if (this.run === run) { this.pump(); this.refresh(); } });
       }
       this.refresh();
     },
-    retry() { this.parts.forEach(p => { if (p.st === 'err') p.st = 'wait'; }); this.pump(); },
+    retry() { this.parts.forEach(p => { if (p.st === 'err') p.st = 'wait'; }); this.readT = 0; this.pump(); },
     /* ----- Kamera (Rahmen, roter Knopf, Zeitgrenze) ----- */
     async camStart() {
       this.buf = []; this.fresh = 0; this.base = this.parts.length;
@@ -2144,17 +2170,35 @@
     },
     camDone() { if (this.cam) this.cam.last(); this.camStop(); if (this.parts.length) this.refresh(); else { this.show('start'); toast('Video war zu kurz – bitte nochmal', 3000); } },
     /* ----- Ergebnis ----- */
-    merged() { const ok = this.parts.filter(p => p.st === 'ok'); return { rows: AI.settle(ok.reduce((a, p) => AI.join(a, p.res.rows), []), Geo.streetNames().map(s => s.n)), total: ok.reduce((a, p) => Math.max(a, p.res.total || 0), 0) || null, model: [...new Set(ok.map(p => p.res.model).filter(Boolean))].join(', ') }; },
+    merged() {
+      const ok = this.parts.filter(p => p.st === 'ok'), full = ok.length === this.parts.length;
+      const total = ok.reduce((a, p) => Math.max(a, p.res.total || 0), 0) || null, rows = ok.reduce((a, p) => AI.join(a, p.res.rows), []);
+      return { rows: AI.settle(full ? AI.trim(rows, total) : rows, Geo.streetNames().map(s => s.n)), total, model: [...new Set(ok.map(p => p.res.model).filter(Boolean))].join(', ') };
+    },
     refresh() {
       if (this.cam) return;
       if (this.cutting || !this.parts.length) return;
       const P = this.parts, done = P.filter(p => p.st === 'ok' || p.st === 'err').length;
-      if (done < P.length && !P.some(p => p.st === 'ok')) {
-        this.show('work'); const w = P.find(p => p.msg && p.st === 'read');
-        if (!$('#vid-img').getAttribute('src') && P[0].frames) $('#vid-img').src = P[0].frames[0];
-        this.state(w ? w.msg : `KI liest die Adressen … Teil ${done} von ${P.length}`, .35 + .6 * done / P.length); return;
+      if (done < P.length) {                      // erst zeigen, wenn alles gelesen ist
+        if (!this.readT) { this.readT = Date.now(); this.readDone = done; }
+        if (!$('#vid-img').getAttribute('src')) $('#vid-img').src = P[0].frames[0];
+        if ($('#vid-work').hidden) this.show('work'); return;
       }
-      this.result(this.merged());
+      this.readT = 0;
+      let res = this.merged();
+      const off = r => r.total ? Math.abs(r.total - r.rows.length) : 0;
+      if (this.again) {                           // zweite Lesung fertig: die bessere behalten
+        const first = this.again; this.again = null;
+        if (P.some(p => p.st === 'err') || !res.total || off(res) >= off(first.res)) { this.parts = first.parts; res = first.res; }
+      } else if (!this.checked && off(res) && !P.some(p => p.st === 'err')) {
+        this.checked = true;
+        const fr = P.flatMap(p => p.frames);
+        if (fr.length <= 150) {                   // andere Aufteilung → die KI sieht die Bilder in anderer Gruppe
+          this.again = { parts: P, res }; this.parts = [fr.slice(0, 7)]; for (let i = 7; i < fr.length; i += this.PART) this.parts.push(fr.slice(i, i + this.PART));
+          this.parts = this.parts.map(frames => ({ frames, st: 'wait', msg: '' })); this.pump(); return;
+        }
+      }
+      this.result(res);
     },
     result(res) {
       const fix = t => String(t || '').replace(/\bStr\.?(?=\s|$)/g, 'Straße').replace(/([a-zäöü])str\.?(?=\s|$)/gi, '$1straße').replace(/\s+/g, ' ').trim();
@@ -2173,19 +2217,17 @@
         box.value = cur.filter((x, i) => x || i < cur.length - 1).join('\n');
       }
       this.lines = lines; this.groups = groups;
-      const pk = res.rows.length, P = this.parts, open = P.filter(p => p.st === 'wait' || p.st === 'read'), bad = P.filter(p => p.st === 'err');
-      const ok = open.length || bad.length ? null : res.total ? res.total === pk : null;
-      const wait = open.find(p => p.msg);
+      const pk = res.rows.length, P = this.parts, bad = P.filter(p => p.st === 'err');
+      const ok = bad.length ? null : res.total ? res.total === pk : null;
       $('#vid-sum').innerHTML = `<div class="vs-nums"><span><b>${pk}</b> Pakete${res.total ? ` von ${res.total}` : ''}</span><span><b>${lines.length}</b> Stopps</span></div>
-        ${open.length ? `<p class="vs-note"><span>${wait ? esc(wait.msg) : `KI liest noch … Teil ${P.length - open.length} von ${P.length} fertig`}</span></p>` : ''}
         ${bad.length ? `<p class="vs-warn">${ICON.warn}<span>${bad.length === 1 ? 'Ein Teil wurde' : bad.length + ' Teile wurden'} nicht gelesen: ${esc(bad[0].msg)} <button type="button" class="linkish" data-vid-retry>Nochmal lesen</button></span></p>` : ''}
         ${ok === true ? `<p class="vs-ok">${ICON.check}<span>Stimmt mit dem Scanner überein (${res.total} Pakete)</span></p>`
           : ok === false ? `<p class="vs-warn">${ICON.warn}<span>${pk < res.total ? `Es fehlen <b>${res.total - pk}</b> Pakete. Nur den fehlenden Teil nachfilmen, die App fügt ihn ein.` : `Scanner zeigt <b>${res.total}</b> Pakete, gefunden ${pk} – bitte kurz prüfen.`}</span></p>`
-          : open.length || bad.length || res.total ? '' : `<p class="vs-note"><span>Gesamtzahl war nicht zu sehen – bitte mit dem Scanner vergleichen</span></p>`}
-        ${res.model ? `<p class="tiny">Gelesen mit: ${esc(res.model)} · ${P.reduce((a, p) => a + (p.n || (p.frames || []).length), 0)} Bilder</p>` : ''}`;
-      $('#vid-more').hidden = ok === true || !!open.length;
+          : bad.length || res.total ? '' : `<p class="vs-note"><span>Gesamtzahl war nicht zu sehen – bitte mit dem Scanner vergleichen</span></p>`}
+        ${res.model ? `<p class="tiny">Gelesen mit: ${esc(res.model)} · ${P.reduce((a, p) => a + p.frames.length, 0)} Bilder</p>` : ''}`;
+      $('#vid-more').hidden = ok === true;
       $('#vid-add').disabled = !lines.length;
-      $('#vid-add').textContent = open.length || bad.length ? 'Schon übernehmen' : 'Übernehmen';
+      $('#vid-add').textContent = bad.length ? 'Schon übernehmen' : 'Übernehmen';
       this.show('result');
     },
     add() {

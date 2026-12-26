@@ -457,8 +457,10 @@
       </div>
       <div id="vid-work" hidden>
         <div class="vid-thumb"><img id="vid-img" alt=""></div>
-        <div class="vid-bar"><i id="vid-fill"></i></div>
-        <p class="vid-state" id="vid-state">Video wird geöffnet …</p>
+        <div class="vid-prog"><b id="vid-pct">0 %</b><span id="vid-left"></span></div>
+        <div class="vid-bar" id="vid-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Fortschritt"><i id="vid-fill"></i></div>
+        <ol class="vid-steps" id="vid-steps"><li>Bilder aus dem Video holen</li><li>Adressen lesen</li><li>Mit dem Scanner vergleichen</li></ol>
+        <p class="vid-state" id="vid-state" role="status"></p>
         <button class="btn ghost wide" id="vid-cancel" type="button">Abbrechen</button>
       </div>
       <div id="vid-result" hidden>
