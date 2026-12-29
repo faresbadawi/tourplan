@@ -5,7 +5,7 @@
   const uid = () => Math.random().toString(36).slice(2, 10);
 
   /* ---------- Zustand ---------- */
-  const DEFAULTS = { name: '', depot: null, nav: 'waze', theme: 'auto', roundtrip: true, smart: true, stopMin: 2, sound: true, pois: true, accent: 'blue', mapStyle: 'vec', area: null, deliveryStreets: [], tomtom: '', here: '', meIcon: 'arrow' };
+  const DEFAULTS = { name: '', depot: null, nav: 'waze', theme: 'auto', roundtrip: true, smart: true, stopMin: 2, sound: true, pois: true, accent: 'blue', mapStyle: 'vec', area: null, deliveryStreets: [], meIcon: 'arrow' };
   const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (_) { return d; } };
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
 
@@ -21,6 +21,8 @@
       history.replaceState(null, '', location.pathname + location.search);
     }
   } catch (_) {}
+  // Eigene Schlüssel gibt es nicht mehr – alte Einträge (auch aus Einrichtungs-Link oder Sicherung) vom Gerät löschen
+  if (['tomtom', 'here', 'aiKey', 'geminiKey'].filter(k => k in settings && delete settings[k]).length) save('tp.settings', settings);
   let stops = load('tp.stops', []);
   let route = load('tp.route', null);
   // Tour aus einem Link übernehmen (#tour=…, z. B. vom Tourplan-Connector in Claude). Die Zeilen laufen wie getippte Adressen durch die App.
@@ -167,7 +169,7 @@
     el.dataset.value = navKey();
   }
   function renderMapStyleChoices(el) {
-    const keys = Object.keys(MAP_STYLES).filter(styleOk);
+    const keys = Object.keys(MAP_STYLES);
     el.innerHTML = keys.map(k => `<button data-ms="${k}" aria-pressed="${mapStyle() === k}">${MAP_STYLES[k].name}</button>`).join('');
     el.onclick = e => {
       const b = e.target.closest('[data-ms]'); if (!b) return;
@@ -328,14 +330,7 @@
     hot: { name: 'Klar', filter: true, attr: OSM_ATTR + ' · Humanitarian OSM Team', url: 'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png' },
     osm: { name: 'Standard', filter: true, attr: OSM_ATTR, url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' },
     sat: { name: 'Satellit', filter: false, attr: 'Bilder &copy; Esri, Maxar, Earthstar Geographics', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' },
-    // 512er-Kacheln mit großen Beschriftungen auf 256 Pixel gezeichnet = gestochen scharf auf Handy-Bildschirmen
-    here: { name: 'HERE', filter: false, attr: '&copy; HERE',
-      url: dark => `https://maps.hereapi.com/v3/base/mc/{z}/{x}/{y}/png?style=${dark ? 'explore.night' : 'explore.day'}&lang=de&size=512&ppi=400&apiKey=${encodeURIComponent(settings.here)}` },
-    tomtom: { name: 'TomTom', filter: false, attr: '&copy; TomTom',
-      url: dark => `https://api.tomtom.com/map/1/tile/basic/${dark ? 'night' : 'main'}/{z}/{x}/{y}.png?key=${encodeURIComponent(settings.tomtom)}` },
   };
-  /** Kartenstile mit eigenem Schlüssel nur anbieten, wenn der Schlüssel eingetragen ist */
-  function styleOk(k) { return (k !== 'tomtom' || !!settings.tomtom) && (k !== 'here' || !!settings.here); }
   /** Karte hell oder dunkel – unabhängig vom Design der App wählbar */
   const mapDark = () => settings.mapMode === 'dark' ? true : settings.mapMode === 'light' ? false : isDark();
   /* ---------- Vektorkarte von OpenFreeMap: Straßennamen, Hausnummern, Gebäude; Offline-Speichern ist dort ausdrücklich erlaubt ---------- */
@@ -527,7 +522,7 @@
     for (let i = 0; i <= 48; i++) { const a = i / 48 * 2 * Math.PI; c.push([lon + r * Math.sin(a) / (111320 * k), lat + r * Math.cos(a) / 110540]); }
     return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [c] } };
   }
-  const mapStyle = () => (MAP_STYLES[settings.mapStyle] && styleOk(settings.mapStyle)) ? settings.mapStyle : 'vec';
+  const mapStyle = () => MAP_STYLES[settings.mapStyle] ? settings.mapStyle : 'vec';
   const Map_ = {
     map: null, tiles: null, layers: null, poiLayer: null, me: null, full: false, lastFit: '',
     place() {                       // Karte in den passenden Platz hängen (Handy: im Ergebnis, breit: rechts, Vollbild: direkt in die Seite)
@@ -602,7 +597,7 @@
       this.map.gl.setStyle(style, { diff: false });
     },
     cycleStyle() {
-      const keys = Object.keys(MAP_STYLES).filter(styleOk);
+      const keys = Object.keys(MAP_STYLES);
       settings.mapStyle = keys[(keys.indexOf(mapStyle()) + 1) % keys.length]; persist(); this.setTiles();
       const old = $('#map-wrap .map-style-chip'); if (old) old.remove();
       const chip = document.createElement('div'); chip.className = 'map-style-chip'; chip.textContent = MAP_STYLES[mapStyle()].name;
@@ -1312,9 +1307,9 @@
   };
 
   /* ---------- Kartenstil und Standort-Symbol selbst wählen ---------- */
-  const STYLE_INFO = { vec: 'Straßennamen, Hausnummern und Gebäude – auch offline', de: 'deutsche Beschriftung, gut lesbar', hot: 'ruhig, Häuser und Wege deutlich', osm: 'die klassische OpenStreetMap', sat: 'Luftbild – Einfahrten und Höfe erkennen', here: 'mit deinem HERE-Schlüssel', tomtom: 'mit deinem TomTom-Schlüssel' };
+  const STYLE_INFO = { vec: 'Straßennamen, Hausnummern und Gebäude – auch offline', de: 'deutsche Beschriftung, gut lesbar', hot: 'ruhig, Häuser und Wege deutlich', osm: 'die klassische OpenStreetMap', sat: 'Luftbild – Einfahrten und Höfe erkennen' };
   function openLayerSheet() {
-    const keys = Object.keys(MAP_STYLES).filter(styleOk);
+    const keys = Object.keys(MAP_STYLES);
     openSheet('Karte', `<div class="menu">${keys.map(k => `<button class="menu-item${mapStyle() === k ? ' now' : ''}" data-style="${k}">${ICON.route}<span><b>${MAP_STYLES[k].name}</b><small>${STYLE_INFO[k]}</small></span>${mapStyle() === k ? ICON.check : ''}</button>`).join('')}</div>
       <h3 class="mini">Karte hell oder dunkel</h3>
       <div class="segmented" id="ly-mode">${[['auto', 'Wie die App'], ['light', 'Hell'], ['dark', 'Dunkel']].map(([k, v]) => `<button data-mapmode="${k}" aria-pressed="${(settings.mapMode || 'auto') === k}">${v}</button>`).join('')}</div>
@@ -1821,13 +1816,13 @@
   /* ---------- Eingabe & Diktat ---------- */
   /** Text → Adresszeilen: lange Sätze per KI, sonst (oder bei Fehler) mit der eigenen Erkennung */
   let aiBusy = false;
-  const wantsAI = raw => !!raw.trim() && !!window.AI && navigator.onLine && (!!textKey() || raw.trim().split(/\s+/).length > 6);
+  const wantsAI = raw => !!raw.trim() && !!window.AI && navigator.onLine && raw.trim().split(/\s+/).length > 6;
   async function toLines(raw, busyEl) {
     // Kurzes („Lindenweg 3“) versteht die eigene Erkennung sofort – die gemeinsame KI nur für lange Sätze
     if (!wantsAI(raw)) return parseText(raw);
     aiBusy = true; if (busyEl) busyEl.classList.add('loading');
     try {
-      const lines = await AI.parse(raw, textKey(), Geo.streetNames());
+      const lines = await AI.parse(raw, Geo.streetNames());
       if (lines.length) return lines;
     } catch (e) { toast('KI gerade nicht erreichbar – normale Erkennung', 3000); }
     finally { aiBusy = false; if (busyEl) busyEl.classList.remove('loading'); }
@@ -2012,9 +2007,6 @@
   /* ---------- Adressen aus einem Video vom Zustellgerät ----------
      Kamera in der App (scancam.js) oder fertige Videos → Bilder → in Teilen zu je ~20 Bildern an die KI → Adressen mit Paketzahl.
      Jeder Teil wird einzeln gelesen (bei der Kamera schon während des Filmens). Geht einer schief, wird nur er wiederholt; Fehlendes lässt sich nachfilmen. */
-  /** Eigene Schlüssel sind freiwillig – ohne läuft alles über die gemeinsame KI der App. Zwei Felder: oben für diktierte Sätze (z. B. Groq), unten Gemini für Videos – fehlt einer, gilt der andere */
-  const textKey = () => settings.aiKey || settings.geminiKey || '';
-  const videoKey = () => settings.geminiKey || settings.aiKey || '';
   const Vid = {
     run: 0, parts: [], PART: 10, OVER: 0,
     open() {
@@ -2110,13 +2102,13 @@
     /** Bilder in Teile schneiden; die Bilder selbst überlappen schon */
     split(fr) { for (let i = 0; i < fr.length; i += this.PART - this.OVER) { this.addPart(fr.slice(i, i + this.PART)); if (i + this.PART >= fr.length) break; } },
     addPart(frames) { if (frames.length) { this.checked = false; this.parts.push({ frames, st: 'wait', msg: '' }); this.pump(); } },
-    /** Teile lesen: Gemini zwei gleichzeitig, Groq nacheinander */
+    /** Teile lesen, bis zu drei gleichzeitig */
     pump() {
-      const key = videoKey(), max = 3, run = this.run;
+      const max = 3, run = this.run;
       while (this.parts.filter(p => p.st === 'read').length < max) {
         const p = this.parts.find(x => x.st === 'wait'); if (!p) break;
         p.st = 'read'; p.msg = ''; const t0 = Date.now();
-        AI.video(p.frames, key, Geo.streetNames(), (d, n, msg) => { if (this.run === run) { p.msg = msg || ''; this.refresh(); } })
+        AI.video(p.frames, Geo.streetNames(), (d, n, msg) => { if (this.run === run) { p.msg = msg || ''; this.refresh(); } })
           .then(r => { p.st = 'ok'; p.res = r; const w = (Date.now() - t0) / 1000; this.wave = this.wave ? this.wave * .6 + w * .4 : w; },
             e => { p.msg = e.message || 'nicht gelesen'; if (!e.daily && !p.twice) { p.twice = true; p.st = 'wait'; } else p.st = 'err'; })      // ein zweiter Versuch von selbst
           .then(() => { if (this.run === run) { this.pump(); this.refresh(); } });
@@ -3718,15 +3710,11 @@
     renderPrioSettings();
     editingDeliveryStreets = (settings.deliveryStreets || []).map(x => ({ street: x.street, place: x.place }));
     $('#s-street-search').value = ''; renderDeliveryStreets();
-    $('#s-tomtom').value = settings.tomtom || '';
-    $('#s-here').value = settings.here || '';
-    $('#s-ai-key').value = settings.aiKey || '';
-    $('#s-gem-key').value = settings.geminiKey || '';
     renderIndexInfo();
     const ar = settings.area || [];
     const ds = settings.deliveryStreets || [];
     $('#s-area-sum').textContent = `${ar.length ? ar.length + ' Orte' : 'Gebiet offen'}${ds.length ? ' · ' + ds.length + ' Straßen' : ''}`;
-    $('#s-keys-sum').textContent = [settings.here ? 'HERE ✓' : 'HERE –', settings.tomtom ? 'TomTom ✓' : 'TomTom –', settings.aiKey ? 'KI ✓' : 'KI –', settings.geminiKey ? 'Gemini ✓' : ''].filter(Boolean).join(' · ');
+    $('#s-ki-sum').textContent = settings.smart ? 'Texterkennung an' : 'Texterkennung aus';
     sPage('main');
     $('#settings').hidden = false;
   }
@@ -3772,11 +3760,6 @@
       if (options.length !== 1) return;
       s.query += ', ' + options[0].place; s.status = 'pending'; delete s.ask; matchedAddress = true;
     });
-    settings.tomtom = $('#s-tomtom').value.trim();
-    settings.here = $('#s-here').value.trim();
-    settings.aiKey = $('#s-ai-key').value.trim();
-    settings.geminiKey = $('#s-gem-key').value.trim();
-    Geo.setKeys({ tomtom: settings.tomtom, here: settings.here });
     applyArea(); Map_.setTiles(); renderAreaCard();
     persist(); closeSettings(); renderStops(); renderResult();
     loadIndex(false);
@@ -3818,35 +3801,6 @@
     setTimeout(() => location.reload(), 900);
   };
   $('#s-region').onclick = () => { closeSettings(); Region.open(); };
-  $('#s-ai-test').onclick = async () => {
-    const k = $('#s-ai-key').value.trim(), note = $('#s-ai-note');
-    if (!k) { note.textContent = 'Erst einen Schlüssel eintragen.'; return; }
-    note.textContent = 'Teste …';
-    try { const m = await AI.test(k); note.textContent = `✓ Schlüssel funktioniert (${m}). Mit „Speichern“ übernehmen.`; }
-    catch (e) { note.textContent = 'Schlüssel wird nicht angenommen: ' + e.message; }
-  };
-  $('#s-gem-test').onclick = async () => {
-    const k = $('#s-gem-key').value.trim(), note = $('#s-gem-note');
-    if (!k) { note.textContent = 'Erst einen Schlüssel eintragen.'; return; }
-    if (/^gsk_/i.test(k)) { note.textContent = 'Das ist ein Groq-Schlüssel (gsk_…) – den bitte oben eintragen. Hier gehört der Schlüssel von aistudio.google.com hin.'; return; }
-    note.textContent = 'Teste …';
-    try { const m = await AI.test(k); note.textContent = `✓ Schlüssel funktioniert (${m}). Mit „Speichern“ übernehmen.`; }
-    catch (e) { note.textContent = 'Schlüssel wird nicht angenommen: ' + e.message; }
-  };
-  $('#s-here-test').onclick = async () => {
-    const k = $('#s-here').value.trim(), note = $('#s-here-note');
-    if (!k) { note.textContent = 'Erst einen Schlüssel eintragen.'; return; }
-    note.textContent = 'Teste …';
-    try { await Geo.hereTest(k); note.textContent = '✓ Schlüssel funktioniert. Mit „Speichern“ übernehmen.'; }
-    catch (e) { note.textContent = 'Schlüssel wird nicht angenommen (' + e.message + ').'; }
-  };
-  $('#s-tomtom-test').onclick = async () => {
-    const k = $('#s-tomtom').value.trim(), note = $('#s-tomtom-note');
-    if (!k) { note.textContent = 'Erst einen Schlüssel eintragen.'; return; }
-    note.textContent = 'Teste …';
-    try { await Geo.tomtomTest(k); note.textContent = '✓ Schlüssel funktioniert. Mit „Speichern“ übernehmen.'; }
-    catch (e) { note.textContent = 'Schlüssel wird nicht angenommen (' + e.message + ').'; }
-  };
   $('#s-reset').onclick = () => {
     if (!confirm('Alle Einstellungen, Stopps und den Verlauf löschen?')) return;
     ['tp.settings', 'tp.stops', 'tp.route', 'tp.history', 'tp.streets.v1'].forEach(k => localStorage.removeItem(k));
@@ -3857,7 +3811,6 @@
   function startApp() {
     $('#app').hidden = false;
     Geo.setStreetList(settings.deliveryStreets || []);
-    Geo.setKeys({ tomtom: settings.tomtom, here: settings.here });
     applyArea(); renderAreaCard();
     if (imported) setTimeout(() => toast('Einrichtung übernommen – gleiche Einstellungen wie auf dem anderen Gerät', 4500), 400);
     stops.forEach(s => { delete s.busy; seenIds.add(s.id); });

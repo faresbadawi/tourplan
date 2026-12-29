@@ -1,8 +1,9 @@
-// Cloudflare Worker „tourplan-ki“: gemeinsame KI für alle Nutzer der App, ohne eigenen Schlüssel.
+// Cloudflare Worker „tourplan-ki“: gemeinsame KI und Adresssuche für alle Nutzer der App, ohne eigenen Schlüssel.
 // Rechnet mit Workers AI (Freikontingent 10.000 Neuronen am Tag). Kein allgemeiner KI-Zugang: die Aufgaben stehen fest hier drin.
 //   POST /video  { frames: [JPEG-Daten-URL, …], names: [Straße, …] } → { total, rows, model }
 //   POST /bilder { frames, names } → { total, images: [[Zeile, …], …], model }
 //   POST /text   { text, names: [Straße, …] }                        → { stops, model }
+//   POST /adresse { q, lat?, lon? } → { results } – TomTom, Schlüssel als Secret TOMTOM_KEY (Cloudflare → tourplan-ki → Settings → Variables and Secrets)
 import { DurableObject } from 'cloudflare:workers';
 
 const ORIGINS = ['https://faresbadawi.github.io', 'http://localhost:8931'];
@@ -13,6 +14,7 @@ const MODELS = {
 const DAY = 9000;            // Neuronen am Tag für alle zusammen – bleibt unter dem Freikontingent, also nie Kosten
 const PER_IP = 6000;         // Neuronen am Tag je Anschluss (mehrere lange Touren)
 const RESERVE = 60;          // wird vor jeder Anfrage vorgemerkt, danach durch den echten Verbrauch ersetzt
+const TT_DAY = 2000, TT_IP = 1000;      // TomTom-Suchen am Tag: alle zusammen / je Anschluss (frei waren zuletzt etwa 2.500)
 const MAX_FRAMES = 6, MAX_BODY = 3e6;
 
 const VIDEO = `Die Bilder stammen der Reihe nach aus einem Video vom Bildschirm eines DHL-Zustellgeräts (Scanner). Darauf wird langsam durch die Liste der Sendungen gescrollt; aufeinanderfolgende Bilder überlappen stark.
@@ -60,6 +62,15 @@ export class Tag extends DurableObject {
     s.all += RESERVE; s.ip[ip] = mine + RESERVE;
     await this.ctx.storage.put('s', s); return true;
   }
+  /** Eine TomTom-Suche zählen; false = Tagesgrenze */
+  async search(ip) {
+    const day = new Date().toISOString().slice(0, 10);
+    let t = await this.ctx.storage.get('t');
+    if (!t || t.day !== day) t = { day, all: 0, ip: {} };
+    if (t.all >= TT_DAY || (t.ip[ip] || 0) >= TT_IP) return false;
+    t.all++; t.ip[ip] = (t.ip[ip] || 0) + 1;
+    await this.ctx.storage.put('t', t); return true;
+  }
   async settle(ip, used) {
     const s = await this.ctx.storage.get('s'); if (!s) return;
     const d = used - RESERVE; s.all = Math.max(0, s.all + d); s.ip[ip] = Math.max(0, (s.ip[ip] || 0) + d);
@@ -68,6 +79,17 @@ export class Tag extends DurableObject {
 }
 
 const parse = t => { if (t && typeof t === 'object') return t; const s = String(t || ''); return JSON.parse(s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1)); };
+
+/** Adresse bei TomTom suchen, nur Deutschland; zurück geht nur, was die App braucht */
+async function adresse(b, key) {
+  const u = new URL(`https://api.tomtom.com/search/2/geocode/${encodeURIComponent(b.q.trim())}.json`);
+  for (const [k, v] of Object.entries({ key, countrySet: 'DE', language: 'de-DE', limit: '5' })) u.searchParams.set(k, v);
+  if (Number.isFinite(b.lat) && Number.isFinite(b.lon)) { u.searchParams.set('lat', b.lat); u.searchParams.set('lon', b.lon); }
+  const r = await fetch(u, { signal: AbortSignal.timeout(5000) });
+  if (!r.ok) throw new Error('TomTom ' + r.status);
+  return ((await r.json()).results || []).filter(x => x.address && x.position).map(({ address: a, position: p }) => ({
+    lat: p.lat, lon: p.lon, street: a.streetName || '', number: a.streetNumber || '', postcode: a.postalCode || '', city: a.municipality || '', part: a.municipalitySubdivision || '' }));
+}
 
 export default {
   async fetch(req, env) {
@@ -81,6 +103,13 @@ export default {
     if (+(req.headers.get('Content-Length') || 0) > MAX_BODY) return no(413, 'Anfrage zu groß');
     let b; try { b = await req.json(); } catch { return no(400, 'Kein JSON'); }
     const path = new URL(req.url).pathname;
+    if (path === '/adresse') {
+      if (!b || typeof b.q !== 'string' || !b.q.trim() || b.q.length > 200) return no(400, 'Adresse fehlt oder zu lang');
+      if (!env.TOMTOM_KEY) return no(503, 'TomTom ist nicht eingerichtet', 'aus');
+      if (!await env.TAG.get(env.TAG.idFromName('alle')).search(req.headers.get('CF-Connecting-IP') || 'x')) return no(429, 'Tagesgrenze der Adresssuche erreicht', 'day');
+      try { return out(200, { results: await adresse(b, env.TOMTOM_KEY.trim()) }); }
+      catch (e) { console.log('TomTom-Fehler', String(e && e.message).slice(0, 100)); return no(502, 'TomTom antwortet gerade nicht'); }
+    }
     const names = (Array.isArray(b.names) ? b.names : []).filter(x => typeof x === 'string').slice(0, 450).map(x => x.slice(0, 60)).join('; ');
     let messages;
     if (path === '/video' || path === '/bilder') {

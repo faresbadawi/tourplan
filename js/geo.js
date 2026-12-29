@@ -127,51 +127,31 @@
     return limit === 1 ? (list[0] || null) : list;
   }
 
-  /* ---------- TomTom (optional, eigener Schlüssel) ----------
-     Genauere Hausnummern; wird zuerst gefragt, wenn ein Schlüssel hinterlegt ist. */
-  let ttKey = '', hereKey = '';
-  const setKeys = k => { ttKey = (k && k.tomtom || '').trim(); hereKey = (k && k.here || '').trim(); };
-  /* HERE (optional, eigener Schlüssel von platform.here.com) – wird vor TomTom gefragt */
-  async function here(q, bias, { limit = 5, signal } = {}) {
-    if (!hereKey) return [];
-    const u = new URL('https://geocode.search.hereapi.com/v1/geocode');
-    u.searchParams.set('q', q); u.searchParams.set('in', 'countryCode:DEU'); u.searchParams.set('lang', 'de');
-    u.searchParams.set('limit', String(limit)); u.searchParams.set('apiKey', hereKey);
-    if (bias) u.searchParams.set('at', bias.lat + ',' + bias.lon);
-    const r = await fetch(u, { signal: signal || AbortSignal.timeout(6000) });
-    if (!r.ok) throw new Error('HERE ' + r.status);
-    return ((await r.json()).items || []).filter(x => x.address && x.position).map(x => {
-      const a = x.address, city = a.city || a.district || '';
-      const line1 = [a.street, a.houseNumber].filter(Boolean).join(' ');
-      return { lat: x.position.lat, lon: x.position.lng, street: a.street || '', hn: (a.houseNumber || '').toLowerCase().replace(/\s/g, ''),
-        label: [line1, [a.postalCode, city].filter(Boolean).join(' ')].filter(Boolean).join(', ') || a.label, city, postcode: a.postalCode || '',
-        km: bias ? haversine(bias.lat, bias.lon, x.position.lat, x.position.lng) / 1000 : null };
-    });
-  }
-  /** Bezahlter/genauer Dienst mit eigenem Schlüssel: HERE, sonst TomTom */
-  const pro = (q, bias, opt) => hereKey ? here(q, bias, opt) : tomtom(q, bias, opt);
-  async function tomtom(q, bias, { limit = 5, typeahead = false, signal } = {}) {
-    if (!ttKey) return [];
-    const u = new URL(`https://api.tomtom.com/search/2/${typeahead ? 'search' : 'geocode'}/${encodeURIComponent(q)}.json`);
-    u.searchParams.set('key', ttKey); u.searchParams.set('countrySet', 'DE'); u.searchParams.set('language', 'de-DE');
-    u.searchParams.set('limit', String(limit));
-    if (typeahead) { u.searchParams.set('typeahead', 'true'); u.searchParams.set('idxSet', 'PAD,Addr,Str'); }
-    if (bias) { u.searchParams.set('lat', bias.lat); u.searchParams.set('lon', bias.lon); if (typeahead) u.searchParams.set('radius', '40000'); }
-    const r = await fetch(u, { signal: signal || AbortSignal.timeout(6000) });
-    if (!r.ok) throw new Error('TomTom ' + r.status);
-    return ((await r.json()).results || []).filter(x => x.address && x.position).map(x => {
-      const a = x.address, city = a.municipalitySubdivision && a.municipality && norm(a.municipalitySubdivision) !== norm(a.municipality) ? a.municipalitySubdivision : (a.municipality || a.municipalitySubdivision || '');
-      const line1 = [a.streetName, a.streetNumber].filter(Boolean).join(' ');
-      return { lat: x.position.lat, lon: x.position.lon, street: a.streetName || '', hn: (a.streetNumber || '').toLowerCase().replace(/\s/g, ''),
-        label: [line1, [a.postalCode, city].filter(Boolean).join(' ')].filter(Boolean).join(', ') || a.freeformAddress, city, postcode: a.postalCode || '',
-        km: bias ? haversine(bias.lat, bias.lon, x.position.lat, x.position.lon) / 1000 : null };
+  /* ---------- TomTom über den Dienst der App (ki/worker.js, /adresse) ----------
+     Genauere Hausnummern, wird zuerst gefragt. Der Schlüssel liegt geheim bei Cloudflare. Tagesgrenze erreicht oder nicht eingerichtet → freie Dienste. */
+  const DIENST = 'https://tourplan-ki.stretching-reminder-worker.workers.dev';
+  let ttPause = 0;                                                                  // bis dahin nicht mehr fragen
+  async function tomtom(q, bias) {
+    if (Date.now() < ttPause || !navigator.onLine) return [];
+    let r;
+    try {
+      r = await fetch(DIENST + '/adresse', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(6000),
+        body: JSON.stringify({ q, ...(bias ? { lat: bias.lat, lon: bias.lon } : {}) }) });
+    } catch (e) { ttPause = Date.now() + 60000; throw e; }                          // Dienst hängt: eine Minute ohne, sonst wartet jede Adresse
+    if (!r.ok) { ttPause = Date.now() + (r.status === 429 || r.status === 503 ? 30 : 1) * 60000; throw new Error('TomTom ' + r.status); }
+    return ((await r.json()).results || []).map(x => {
+      const line1 = [x.street, x.number].filter(Boolean).join(' ');
+      const city = x.part && x.city && norm(x.part) !== norm(x.city) ? x.part : (x.city || x.part || '');
+      return { lat: x.lat, lon: x.lon, street: x.street, hn: x.number.toLowerCase().replace(/\s/g, ''),
+        label: [line1, [x.postcode, city].filter(Boolean).join(' ')].filter(Boolean).join(', ') || q, city, postcode: x.postcode,
+        km: bias ? haversine(bias.lat, bias.lon, x.lat, x.lon) / 1000 : null };
     });
   }
   async function tomtomGeocode(query, depot) {
     const parsed = parseQuery(query), want = norm(parsed.street);
     const hasPlace = /,/.test(query) || parsed.plz;
     const q = !hasPlace && depot && depot.city ? query + ', ' + depot.city : query;
-    const list = await pro(q, depot, { limit: 5 }).catch(() => []);
+    const list = await tomtom(q, depot).catch(() => []);
     const wantedPlace = norm(parsed.city.replace(/^\d{5}\s*/, ''));
     const ok = list.filter(x => !want || norm(x.street) === want || norm(x.street).includes(want))
       // TomTom kann trotz Ortsangabe gleichnamige Straßen aus Nachbarorten liefern.
@@ -186,7 +166,10 @@
   /** Mehrere Kandidaten für eine ausdrücklich gestartete Suche (Knopf „Prüfen“). */
   async function candidates(query, depot) {
     let list = [];
-    try { list = (await suggest(query, depot)).filter(x => x.exact); } catch (_) {}
+    const hn = parseQuery(query).housenumber, seenT = new Set();
+    try { list = (await tomtom(query, depot)).filter(x => x.label && (!hn || x.hn === hn) && !seenT.has(x.label) && seenT.add(x.label))
+      .map(x => Object.assign(x, { title: x.label.split(',')[0], sub: x.label.split(',').slice(1).join(',').trim(), exact: true })); } catch (_) {}
+    if (!list.length) try { list = (await suggest(query, depot)).filter(x => x.exact); } catch (_) {}
     if (!list.length) {
       try {
         const seen = new Set();
@@ -204,10 +187,8 @@
     const bias = depot ? { lat: depot.lat, lon: depot.lon } : null;
     const parsed = parseQuery(query);
     const hasPlace = /,/.test(query) || parsed.plz;
-    if (ttKey || hereKey) {
-      const t = await tomtomGeocode(query, depot);
-      if (t && !t.approx) { cache[key] = t; saveCache(); return t; }
-    }
+    const t = await tomtomGeocode(query, depot);
+    if (t && !t.approx) { cache[key] = t; saveCache(); return t; }
 
     let feats = [];
     const jobs = [photon(query, bias).catch(() => [])];
@@ -254,14 +235,6 @@
   async function suggest(q, depot) {
     if (suggestCtl) suggestCtl.abort();
     suggestCtl = new AbortController();
-    if (ttKey || hereKey) {
-      const parsed = parseQuery(q);
-      const list = await pro(q, depot, { limit: 8, typeahead: true, signal: suggestCtl.signal }).catch(() => []);
-      const seen = new Set();
-      const out = list.filter(x => x.label && !seen.has(x.label) && seen.add(x.label)).slice(0, 5).map(x => Object.assign(x, {
-        title: x.label.split(',')[0], sub: x.label.split(',').slice(1).join(',').trim(), exact: !!x.hn || !parsed.housenumber }));
-      if (out.length) return out;
-    }
     const u = new URL(PHOTON + '/api/');
     u.searchParams.set('q', q); u.searchParams.set('limit', '12'); u.searchParams.set('lang', 'de');
     if (depot) { u.searchParams.set('lat', depot.lat); u.searchParams.set('lon', depot.lon); }
@@ -855,5 +828,5 @@
     }
   }
 
-  window.Geo = { setKeys, setStreetList, matchStreetNames, listFix, listSimilar, hasList: () => listRaw.length > 0, inStreetList: name => listNames.has(norm(name)), hereTest: k => { const o = hereKey; hereKey = k; return here('Berlin', null, { limit: 1 }).finally(() => { hereKey = o; }); }, tomtomTest: k => { const o = ttKey; ttKey = k; return tomtom('Berlin', null, { limit: 1 }).finally(() => { ttKey = o; }); }, geocode, reverse, matrix, route, haversine, suggest, remember, openState, postPoints, candidates, loadStreets, streetCount, streetSuggest, streetLookup, streetFix, streetNames: () => streets ? streets.list.map(x => ({ n: x.n, p: x.p, a: inArea(x) })).sort((a, b) => b.a - a.a) : [], streetAuto, similarStreets, streetPlaces, placesInCircle, streetsCover, loadAddresses, addrCount, addrLookup, addrPlaces, koeln, setArea, places, placeAt, isOutside, hasPlaceIn, parseQuery, norm };
+  window.Geo = { setStreetList, matchStreetNames, listFix, listSimilar, hasList: () => listRaw.length > 0, inStreetList: name => listNames.has(norm(name)), geocode, reverse, matrix, route, haversine, suggest, remember, openState, postPoints, candidates, loadStreets, streetCount, streetSuggest, streetLookup, streetFix, streetNames: () => streets ? streets.list.map(x => ({ n: x.n, p: x.p, a: inArea(x) })).sort((a, b) => b.a - a.a) : [], streetAuto, similarStreets, streetPlaces, placesInCircle, streetsCover, loadAddresses, addrCount, addrLookup, addrPlaces, koeln, setArea, places, placeAt, isOutside, hasPlaceIn, parseQuery, norm };
 })();

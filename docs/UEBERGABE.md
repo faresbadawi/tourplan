@@ -20,7 +20,7 @@ Web-App (PWA) für einen DHL-Zusteller (Galaxy Z Flip 6, iPad). Adressen eingebe
 | `js/geo.js` | ~730 | Adresssuche (Photon/Nominatim/TomTom), Straßenverzeichnis und Hausnummern (Overpass), Routing/Matrix (OSRM), Korrekturvorschläge; Ortsangaben werden gegen Geocoder-Treffer geprüft |
 | `js/optimize.js` | ~90 | Tourenoptimierung: Nächster-Nachbar + 2-opt + Or-opt, mit Bonus für nahe Fußgruppen und zusammenhängende Zustellstraßen |
 | `js/speech.js` | ~200 | Diktat, Zerlegung gesprochener Adresslisten, Zeilen-Parser (`Hauptstraße 12 - 3`) |
-| `js/ai.js` | ~70 | Optionale KI-Texterkennung (Groq/Gemini, Schlüssel vom Nutzer) |
+| `js/ai.js` | ~70 | KI für diktierte Sätze und Videos über den Dienst `tourplan-ki` (ohne Schlüssel) |
 | `css/app.css` | ~1.200 | Gesamtes Design (hell, dunkel, Farbwahl) |
 | `sw.js` | ~40 | Service Worker (Cache, Vektorkarten-Kacheln) |
 | `img/vehicles/` | 7 Fotos | Beispielfotos Fahrzeuge (Wikimedia Commons, Lizenzen in README) |
@@ -44,6 +44,7 @@ Heute (8–21):
 - **12–13:** Apple Karten nur auf Apple-Geräten, MAPS.ME per Intent-Link, Rückfrage vor „Zum Depot“.
 - **14–15:** Vektorkarte von OpenFreeMap mit Straßennamen und Hausnummern, Offline-Speichern (Vektorkacheln Zoom 0–14), eigener Dunkelmodus der Karte, Option „Andere Karten-App“ (geo:-Link).
 - **16–20:** Laderaum-Probefunktion: Fahrzeugwahl (Ford E-Transit, E-Transit Custom, StreetScooter Work/Work L/Work XL, Mercedes Sprinter, Vito, eigene Maße) mit Fotos, Grundriss nur vom Laderaum, 2–4 Bereiche nach Paketzahl, Zugang hinten/Seite/beides, Seitentür-Bereiche rechts/links geteilt, Bereiche selbst unterteilbar (Ganz, Rechts/Links, 4 Felder), Bereichsgrenzen verschiebbar, Stopp-Liste je Bereich von hinten nach vorn.
+- **29. Dez. 2026:** Alle Schlüsselfelder, HERE und die TomTom-Karte entfernt. KI nur noch über `ki/worker.js` (Gemma 4), TomTom-Hausnummernsuche zentral über `/adresse` (Secret `TOMTOM_KEY`, Tagesgrenzen im Worker). Angaben zu Groq/Gemini weiter unten sind überholt.
 - **Dez. 2026:** Adressen aus Video (`Vid` in app.js, `AI.video` in ai.js): Video vom Scanner aufnehmen/wählen → im Browser alle ~0,5 s das schärfste Bild (gleiche weglassen) → Gemini (24 Bilder je Anfrage, 2 überlappend) oder Groq-Vision (5 je Anfrage) liest jede Paket-Zeile → Teillisten über Überlappung zusammengefügt → gleiche Adressen = Paketzahl; Vergleich mit der Gesamtzahl „N Paket“ des Scanners. Außerdem: nächster Stopp rot, Karte zeigt nach dem Abhaken kurz den nächsten Stopp, Fahrzeugrichtung aus der Bewegung statt Kompass.
 - **21:** Überspringen (Pakete fahren zurück zum Depot): `route.done[id] = 'skip'`, eigene Zähler, Anzeige im „Geschafft“-Fenster und Verlauf.
 

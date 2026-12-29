@@ -248,8 +248,8 @@
           <button class="menu-item" data-go="area"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" stroke-dasharray="3 3"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg><span><b>Zustellgebiet</b><small id="s-area-sum"></small></span><svg viewBox="0 0 24 24" class="chev"><path d="M9 6l6 6-6 6"/></svg></button>
           <button class="menu-item" data-go="route"><svg viewBox="0 0 24 24"><path d="M4 19c4-10 12-4 16-14"/><circle cx="4" cy="19" r="2"/><circle cx="20" cy="5" r="2"/></svg><span><b>Tour &amp; Navigation</b><small>Navi-App, Rundtour, Zeit pro Stopp, Paketstellen</small></span><svg viewBox="0 0 24 24" class="chev"><path d="M9 6l6 6-6 6"/></svg></button>
           <button class="menu-item" data-go="look"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17" /><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/></svg><span><b>Darstellung &amp; Karte</b><small>Hell/Dunkel, Kartenstil, Standort-Symbol, Töne</small></span><svg viewBox="0 0 24 24" class="chev"><path d="M9 6l6 6-6 6"/></svg></button>
-          <button class="menu-item" data-go="keys"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/></svg><span><b>Schlüssel &amp; KI</b><small id="s-keys-sum">HERE, TomTom, Groq</small></span><svg viewBox="0 0 24 24" class="chev"><path d="M9 6l6 6-6 6"/></svg></button>
-          <button class="menu-item" id="s-transfer"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg><span><b>Auf anderem Gerät einrichten</b><small>Ein Link mit Depot, Farben, Gebiet und Schlüsseln</small></span><svg viewBox="0 0 24 24" class="chev"><path d="M9 6l6 6-6 6"/></svg></button>
+          <button class="menu-item" data-go="ki"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/></svg><span><b>KI &amp; Adresssuche</b><small id="s-ki-sum">Texterkennung</small></span><svg viewBox="0 0 24 24" class="chev"><path d="M9 6l6 6-6 6"/></svg></button>
+          <button class="menu-item" id="s-transfer"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg><span><b>Auf anderem Gerät einrichten</b><small>Ein Link mit Depot, Farben und Gebiet</small></span><svg viewBox="0 0 24 24" class="chev"><path d="M9 6l6 6-6 6"/></svg></button>
           <button class="menu-item" id="s-export"><svg viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4M5 19h14"/></svg><span><b>Daten sichern (Export)</b><small>Verlauf, Einstellungen, Straßenliste, aktuelle Tour als Datei</small></span></button>
           <button class="menu-item" id="s-import"><svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M5 19h14"/></svg><span><b>Daten wiederherstellen (Import)</b><small>Gesicherte Datei laden – Verlauf wird zusammengeführt</small></span></button>
           <input type="file" id="s-import-file" accept="application/json,.json" hidden>
@@ -333,42 +333,17 @@
         </label>
       </div>
 
-      <div class="s-page" data-page="keys" data-title="Schlüssel &amp; KI" hidden>
+      <div class="s-page" data-page="ki" data-title="KI &amp; Adresssuche" hidden>
         <label class="switch">
           <input type="checkbox" id="s-ai">
           <span class="track"><span class="thumb"></span></span>
           <span>Intelligente Text-Erkennung<br><small>Zahlwörter, Paketzahlen und mehrere Adressen in einem Satz verstehen</small></span>
         </label>
-        <h3 class="mini">KI <em class="opt">läuft ohne Schlüssel</em></h3>
-        <label class="field"><span>Eigener Schlüssel für diktierte Sätze <em>nicht nötig – Groq oder Gemini</em></span>
-          <div class="input-row">
-            <input id="s-ai-key" type="text" autocomplete="off" spellcheck="false" placeholder="gsk_… oder Gemini-Schlüssel  (leer lassen)">
-            <button class="btn ghost" id="s-ai-test">Testen</button>
-          </div>
-        </label>
-        <p class="sheet-note" id="s-ai-note">Die KI ordnet diktierte Sätze in Straße, Hausnummer, Ort und Pakete und liest Videos. Sie ist schon eingebaut, du musst nichts eintragen. Dafür gehen Text, Bilder und Straßennamen an Cloudflare, mit eigenem Schlüssel an Groq oder Gemini.</p>
-        <label class="field"><span>Eigener Gemini-Schlüssel für Videos <em>nicht nötig – nur als Ersatz</em></span>
-          <div class="input-row">
-            <input id="s-gem-key" type="text" autocomplete="off" spellcheck="false" placeholder="Schlüssel von aistudio.google.com">
-            <button class="btn ghost" id="s-gem-test">Testen</button>
-          </div>
-        </label>
-        <p class="sheet-note" id="s-gem-note">Videos liest zuerst die eingebaute KI. Klappt das einmal nicht, nimmt die App deinen eigenen Schlüssel.</p>
-        <h3 class="mini">Genauere Hausnummern <em class="opt">optional</em></h3>
-        <label class="field"><span>HERE-Schlüssel <em>auf platform.here.com</em></span>
-          <div class="input-row">
-            <input id="s-here" type="text" autocomplete="off" spellcheck="false" placeholder="leer lassen = freie Dienste">
-            <button class="btn ghost" id="s-here-test">Testen</button>
-          </div>
-        </label>
-        <p class="sheet-note" id="s-here-note">Mit Schlüssel sucht die App Hausnummern zuerst bei HERE und bietet die HERE-Karte an (hell und dunkel).</p>
-        <label class="field"><span>TomTom-Schlüssel <em>kostenlos auf developer.tomtom.com</em></span>
-          <div class="input-row">
-            <input id="s-tomtom" type="text" autocomplete="off" spellcheck="false" placeholder="leer lassen = freie Dienste">
-            <button class="btn ghost" id="s-tomtom-test">Testen</button>
-          </div>
-        </label>
-        <p class="sheet-note" id="s-tomtom-note">Mit Schlüssel sucht die App Hausnummern zuerst bei TomTom und bietet die TomTom-Karte an.</p>
+        <p class="sheet-note" style="margin-top:12px">Alles ist schon eingebaut, du musst nichts eintragen.</p>
+        <h3 class="mini">KI</h3>
+        <p class="sheet-note">Sie ordnet lange diktierte Sätze in Straße, Hausnummer, Ort und Pakete und liest Videos vom Scanner. Dafür gehen Text, Bilder und Straßennamen an Cloudflare. Ist die Tagesgrenze erreicht, geht es am nächsten Tag weiter.</p>
+        <h3 class="mini">Adresssuche</h3>
+        <p class="sheet-note">Hausnummern sucht die App zuerst bei TomTom, danach bei freien Diensten. Dafür gehen Adresse und Depot-Standort über Cloudflare an TomTom.</p>
       </div>
 
       <div class="s-foot"><button class="btn primary wide" id="s-save">Speichern</button></div>
@@ -453,7 +428,7 @@
         <p class="sheet-note">Filme die Paketliste auf dem Scanner und scrolle langsam von oben bis unten. Ein Video darf bis zu 3 Minuten lang sein.</p>
         <button class="btn primary wide big vid-pick" id="vid-rec" type="button"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="m16 10.5 5-3v9l-5-3"/></svg><span>Video aufnehmen</span></button>
         <label class="btn secondary wide vid-pick"><svg viewBox="0 0 24 24"><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3M12 4v11M7.5 10.5 12 15l4.5-4.5"/></svg><span>Videos aus der Galerie</span><input type="file" id="vid-pick" accept="video/*" multiple hidden></label>
-        <p class="tiny">Zum Lesen gehen die Bilder an die KI der App bei Cloudflare. Die App speichert sie nicht. Klappt das nicht und du hast einen eigenen Schlüssel eingetragen, gehen sie an Gemini oder Groq.</p>
+        <p class="tiny">Zum Lesen gehen die Bilder an die KI der App bei Cloudflare. Die App speichert sie nicht.</p>
       </div>
       <div id="vid-work" hidden>
         <div class="vid-thumb"><img id="vid-img" alt=""></div>
