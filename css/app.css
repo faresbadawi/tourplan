@@ -1746,17 +1746,25 @@ button, a, input, textarea, select, label { touch-action: manipulation; }
 .sz i.heavy { background: #E5484D; color: #fff; opacity: 1; }
 .sz i.heavy::before { content: "⚠ "; font-size: 10px; }
 .sz.lg i { font-size: 13px; padding: 4px 8px; }
-.sz.mb { margin: 2px 0 3px; }
-.sz.mb i.big { color: #fff; background: color-mix(in srgb, var(--accent) 55%, transparent); }
 .sz.pq { margin: 6px 2px 2px; }
 li.done .sz, li.skipped .sz, .sl-row.done .sz { opacity: .5; }
 .sl-txt .sz, .lp-txt .sz { margin: 2px 0; }
 .pq-popup .sz.pq { display: flex !important; flex-direction: row !important; flex-wrap: wrap; gap: 4px; width: auto; }
 .pq-popup .sz.pq i { display: inline-block !important; width: auto !important; flex: 0 0 auto !important; height: auto !important; margin: 0 !important; }
 /* Vollbild unten: Größen direkt neben der Hausnummer, gut lesbar auf dunkel */
-.map-bar .mb-info .mb-street:has(.sz) { flex-wrap: wrap; overflow: visible; }
-.map-bar .sz.mb { display: inline-flex; margin: 0; gap: 5px; }
-.map-bar .sz.mb i { font: 800 14px/1 var(--sans); padding: 5px 8px; border-radius: 8px; background: rgba(255,255,255,.88); color: #0D1728; opacity: 1; }
-.map-bar .sz.mb i.small { background: rgba(255,255,255,.6); }
-.map-bar .sz.mb i.big { background: var(--accent); color: #fff; }
-.map-bar .sz.mb i.heavy { background: #E5484D; color: #fff; }
+/* Paket-Symbole (Leiste der nächsten Station) */
+.pks, .map-bar .mb-info .pks { display: flex !important; flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 6px 14px; width: auto; margin: 7px 0 3px; overflow: visible; line-height: 1; }
+.pks .pkb, .map-bar .mb-info .pkb { display: inline-flex !important; align-items: center; gap: 5px; width: auto; overflow: visible; color: inherit; }
+.pks .pkb svg { width: auto; height: auto; flex: none; stroke: none; }
+.pks .pkb svg text { font-family: var(--sans); }
+.pks .pkb b, .map-bar .mb-info .pkb b { display: inline; font: 800 17px/1 var(--sans); color: inherit; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.map-bar .mb-info .pkb { color: #fff; }
+
+/* Nächster Stopp auf der Karte: ein Paket mit der Anzahl */
+.gl-mk .pin.current.boxed { width: max-content !important; height: auto !important; min-width: 0; padding: 0 !important; border: 0; border-radius: 0; background: none !important; box-shadow: none; transform: none; animation: none; }
+.gl-mk .pin.current.boxed::after { display: none; }
+.pbx { display: flex; flex-direction: column; align-items: center; filter: drop-shadow(0 3px 5px rgba(0,0,0,.35)); }
+.pbx-b { position: relative; display: block; line-height: 0; }
+.pbx-b svg { width: 67px; height: 55px; stroke: none; display: block; }
+.pbx-b b { position: absolute; left: 1.5px; top: 12.5px; width: 53px; height: 41px; display: grid; place-items: center; padding-top: 6px; box-sizing: border-box; color: #3A2408; font: 800 24px/1 var(--sans); font-variant-numeric: tabular-nums; }
+.gl-mk .pin.current.boxed .pnr { top: -10px; left: -13px; }

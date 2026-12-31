@@ -634,7 +634,7 @@
           // Groß in der Blase: Paketzahl · kleines Schild oben links: Stopp-Nummer
           const badges = `<i class="pnr" title="Stopp ${i + 1}">${i + 1}</i>${zi != null ? `<i class="pz" style="--zc:${ZONE_COLORS[zi]}" title="Bereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</i>` : ''}`;
           // Fenster am Punkt: breit statt hoch – links Straße klein, rechts Pakete und Knöpfe; erledigte lassen sich wieder öffnen
-          const mk = this.pin(s, `<span class="pnum">${pk}</span>` + badges, cls + (zi == null ? ' nozone' : '')).bindPopup(`<div class="pq pq-two ${st0}">
+          const mk = this.pin(s, (cls === 'current' ? pinBox(s) : `<span class="pnum">${pk}</span>`) + badges, cls + (cls === 'current' ? ' boxed' : '') + (zi == null ? ' nozone' : '')).bindPopup(`<div class="pq pq-two ${st0}">
             <div class="pq-top"><span class="pq-pk" title="${pk} Paket${pk === 1 ? '' : 'e'}">${ICON.box}<b>${pk}</b></span><span class="pq-txt"><b>${esc(pStreet)}${pHn ? ` <em>${esc(pHn)}</em>` : ''}</b></span>${zi != null ? `<span class="pq-zone" style="--zc:${ZONE_COLORS[zi]}" title="Bereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</span>` : ''}</div>${szHtml(s, 'pq')}
             <div class="pq-bot">${st0 === 'open'
               ? `<button type="button" class="pq-b ok" data-pin-done="${id}" aria-label="Erledigt">${ICON.check}</button><button type="button" class="pq-b skip" data-pin-skip="${id}" aria-label="Überspringen">${ICON.skip}</button>`
@@ -1383,6 +1383,27 @@
   const szText = s => { const g = szGroups(s); return g.length ? ' [' + g.map(x => (x.n > 1 ? x.n + '×' : '') + x.k).join(', ') + ']' : ''; };
   const szCls = k => k === 'Schwer' || k === 'Sperrgut' ? 'heavy' : k === 'XL' || k === 'XXL' ? 'big' : k === 'Päckchen' ? 'small' : '';
   const szHtml = (s, extra = '') => { const g = szGroups(s); return g.length ? `<span class="sz ${extra}">${g.map(x => `<i class="${szCls(x.k)}">${x.n > 1 ? `<u>${x.n}×</u>` : ''}${x.k === 'Päckchen' ? 'Päck.' : x.k}</i>`).join('')}</span>` : ''; };
+
+  /* Paket-Symbole: Größe steht auf dem Paket, Anzahl daneben („×3“). Für die Leiste der nächsten Station */
+  const PKB = { 'Päckchen': [24, 'P', 13], S: [26, 'S', 13], M: [30, 'M', 15], L: [34, 'L', 15], XL: [40, 'XL', 16], XXL: [48, 'XXL', 16], Sperrgut: [66, 'Sperrgut', 13], Schwer: [56, 'Schwer', 14], '?': [28, '', 13] };
+  function pkbSvg(k, n) {
+    const [w, label, f] = PKB[k], heavy = szCls(k) === 'heavy', h = heavy ? 26 : Math.round(14 + w * .36), d = 6;
+    const [front, top, side, ink] = heavy ? ['#C9353A', '#EE8286', '#8F2024', '#fff'] : ['#E3B778', '#F3D6A8', '#B98A4B', '#3A2408'];
+    const face = label ? `<text x="${w / 2}" y="${d + h / 2}" text-anchor="middle" dominant-baseline="central" fill="${ink}" font-size="${f}" font-weight="800">${label}</text>` : `<rect x="${w / 2 - 3}" y="${d}" width="6" height="${h}" fill="${top}"/>`;
+    return `<svg width="${w + d}" height="${h + d}" viewBox="0 0 ${w + d} ${h + d}" role="img" aria-label="${n} × ${k === '?' ? 'Paket ohne Größe' : k}"><polygon points="0,${d} ${d},0 ${w + d},0 ${w},${d}" fill="${top}"/><polygon points="${w},${d} ${w + d},0 ${w + d},${h} ${w},${h + d}" fill="${side}"/><rect y="${d}" width="${w}" height="${h}" fill="${front}"/>${face}</svg>`;
+  }
+  function pkHtml(s, extra = '') {
+    const g = szGroups(s); if (!g.length) return '';
+    const rest = (s.pk || 1) - g.reduce((a, x) => a + x.n, 0);
+    if (rest > 0) g.push({ k: '?', n: rest });                          // Pakete ohne erkannte Größe
+    return `<span class="pks ${extra}">${g.map(x => `<span class="pkb">${pkbSvg(x.k, x.n)}${x.n > 1 ? `<b>×${x.n}</b>` : ''}</span>`).join('')}</span>`;
+  }
+
+  /* Nächster Stopp auf der Karte: ein Paket mit der Anzahl; die Größen stehen unten in der Leiste */
+  const PIN_BOX = '<svg width="67" height="55" viewBox="-1.5 -1.5 67 55" aria-hidden="true"><path d="M0 11 L11 0 H64 V41 L53 52 H0Z" fill="#fff" stroke="#fff" stroke-width="3"/><path d="M0 11 L11 0 H64 L53 11Z" fill="#F6DDB6"/><path d="M53 11 L64 0 V41 L53 52Z" fill="#B98A4B"/><rect y="11" width="53" height="41" fill="#E3B778"/></svg>';
+  function pinBox(s) {
+    return `<span class="pbx" role="img" aria-label="${pkLabel(s.pk || 1)}${esc(szText(s))}"><span class="pbx-b">${PIN_BOX}<b>${s.pk || 1}</b></span></span>`;
+  }
 
   function addAddresses(lines) {
     const known = new Map(stops.map(s => [s.query.toLowerCase(), s]));
@@ -3287,7 +3308,7 @@
     const zi = cur !== -1 && zonesOnMap() ? zoneIdx(s.id) : null;
     bar.innerHTML = `
       <div class="mb-top">${ringHtml}
-      <button class="mb-info" id="mb-info"><span class="mb-street"><b>${esc(street)}</b>${house ? `<em class="mb-hn">${esc(house)}</em>` : ''}${cur !== -1 ? szHtml(s, 'mb') : ''}${zi != null ? `<span class="mb-zone" style="--zc:${ZONE_COLORS[zi]}" title="Ladebereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</span>` : ''}</span><span class="mb-sub">${esc(sub)}</span>${legend}${walkHint}</button></div>
+      <button class="mb-info" id="mb-info"><span class="mb-street"><b>${esc(street)}</b>${house ? `<em class="mb-hn">${esc(house)}</em>` : ''}${zi != null ? `<span class="mb-zone" style="--zc:${ZONE_COLORS[zi]}" title="Ladebereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</span>` : ''}</span>${cur !== -1 ? pkHtml(s, 'mb') : ''}<span class="mb-sub">${esc(sub)}</span>${legend}${walkHint}</button></div>
       <div class="mb-acts">${cur !== -1 ? `<button class="dock-btn ghost mb-skip" data-skip="${s.id}" aria-label="Überspringen" title="Überspringen">${ICON.skip}</button>
         <button class="dock-btn ok" data-done="${s.id}" aria-label="Erledigt">${ICON.check}<span>Erledigt</span></button>` : `<button class="dock-btn ok" data-finish aria-label="Tour beenden">${ICON.flag}<span>Beenden</span></button>`}
       ${cur !== -1 || route.roundtrip ? `<a class="dock-btn primary" href="${navUrl(s)}" target="_blank" rel="noopener" aria-label="Navigieren">${ICON.nav}<span>Los</span></a>` : ''}</div>`;
