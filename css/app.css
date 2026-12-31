@@ -1781,3 +1781,17 @@ li.done .sz, li.skipped .sz, .sl-row.done .sz { opacity: .5; }
 .pbs text { fill: #2E1B05; stroke: none; font-family: var(--sans); font-weight: 800; }
 .gl-mk .pin.boxsm .pnr { top: -9px; left: -11px; min-width: 16px; height: 16px; padding: 0 3px; font-size: 9.5px; border-width: 1.5px; border-radius: 6px; line-height: 1; }
 .gl-mk .pin.boxsm .pz { top: -9px; right: -9px; min-width: 16px; height: 16px; padding: 0 3px; font-size: 9.5px; border-radius: 6px; line-height: 1; }
+/* Übersprungen: orange statt grau – diese Pakete liegen noch im Auto */
+.gl-mk .pin.boxsm.skipped { opacity: 1; filter: none; transform: scale(.92); }
+.gl-mk .pin.boxsm.skipped .pnr { background: var(--skip); border-color: #fff; color: #fff; }
+.gl-mk .pin-side.skipped .pin-dot { background: var(--skip); }
+/* Kurze Animation beim Abhaken, Überspringen und für das nächste Paket (--fx = schon vergangene Zeit) */
+.gl-mk .pin.fx-done { animation: fxDone .75s ease-in-out var(--fx, 0ms) both; }
+.gl-mk .pin.fx-skip { animation: fxSkip .6s ease-in-out var(--fx, 0ms) both; }
+.gl-mk .pin.fx-done::after { content: "✓"; position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%; display: grid; place-items: center; background: var(--ok); color: #fff; font: 800 15px/1 var(--sans); animation: fxTick .75s ease-out var(--fx, 0ms) both; pointer-events: none; }
+.pin.fx-rise .pbx { transform-origin: 50% 100%; animation: fxRise .5s cubic-bezier(.3, 1.5, .5, 1) calc(var(--fx, 0ms) + 350ms) both; }
+@keyframes fxDone { 0% { transform: scale(1.35); opacity: 1; filter: grayscale(0); } 30% { transform: translateY(-10px) scale(1.5); opacity: 1; filter: grayscale(0); } 65% { transform: scale(1.3, 1.1); opacity: 1; filter: grayscale(0); } 100% { transform: scale(.78); opacity: .42; filter: grayscale(1); } }
+@keyframes fxTick { 0%, 15% { transform: scale(0); opacity: 0; } 40% { transform: scale(1.1); opacity: 1; } 75% { transform: scale(1); opacity: 1; } 100% { transform: scale(.6); opacity: 0; } }
+@keyframes fxSkip { 0% { transform: scale(1.35); } 25% { transform: translateX(-6px) scale(1.3); } 50% { transform: translateX(6px) scale(1.2); } 75% { transform: translateX(-3px) scale(1); } 100% { transform: scale(.92); } }
+@keyframes fxRise { from { transform: scale(.6); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .gl-mk .pin.fx-done, .gl-mk .pin.fx-skip, .pin.fx-rise .pbx { animation: none; } .gl-mk .pin.fx-done::after { display: none; } }

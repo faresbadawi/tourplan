@@ -642,7 +642,13 @@
             { offset: { bottom: [0, -64], top: [0, 6], left: [22, -34], right: [-22, -34], 'bottom-left': [0, -64], 'bottom-right': [0, -64], 'top-left': [0, 6], 'top-right': [0, 6] }, className: 'pin-popup pq-popup', anchor: 'bottom', padTop: this.full && !wide() ? 350 : this.full ? 80 : 10, padBottom: this.full && !wide() ? 200 : 16, maxWidth: 260 })
             .on('popupopen', () => { if (!this.rendering) this.popId = id; }).on('popupclose', () => { if (!this.rendering) this.popId = null; }).addTo(this.layers);
           if (this.popId === id) this.reopen = mk;
-          this.pinEls[id] = mk.getElement().querySelector('.pin');
+          const pinEl = this.pinEls[id] = mk.getElement().querySelector('.pin');
+          // Abgehakt: Paket hüpft, bekommt einen Haken und wird klein; danach hebt sich das nächste. Bei erneutem Zeichnen läuft es weiter statt neu
+          const fxAge = this.fx ? Date.now() - this.fx.at : Infinity;
+          if (fxAge < 1000 && route.done[this.fx.id] && (id === this.fx.id || cls === 'current')) {
+            pinEl.classList.add(cls === 'current' ? 'fx-rise' : st0 === 'skip' ? 'fx-skip' : 'fx-done');
+            pinEl.style.setProperty('--fx', -fxAge + 'ms');
+          }
           if (cls === 'current') mk.setZIndexOffset(1000);
           bounds.push([s.lat, s.lon]);
         });
@@ -912,6 +918,7 @@
     },
     stopPlay() { this.playing = 0; document.querySelector('#map-play')?.classList.remove('on'); },
     pinEls: {},
+    fx: null,                                                            // gerade abgehakter Stopp (für die kurze Animation)
     setFull(on, viaHistory) {
       if (on === this.full) return;
       this.full = on;
@@ -1401,7 +1408,7 @@
 
   /* Nächster Stopp auf der Karte: ein Paket mit der Anzahl; die Größen stehen unten in der Leiste */
   /* Alle anderen Stopps: dasselbe Paket, kleiner und fest stehend. Als flaches SVG, damit die Karte auch bei vielen Stopps flüssig bleibt */
-  const pinBoxSm = (n, skip) => { const c = skip ? ['#F0A43A', '#B86E10', '#FBD08A', '#DE9430'] : ['#E2B374', '#A87438', '#F8E1BC', '#D8B27C'];
+  const pinBoxSm = (n, skip) => { const c = skip ? ['#FF962B', '#C25E00', '#FFCB8F', '#F57C00'] : ['#E2B374', '#A87438', '#F8E1BC', '#D8B27C'];
     return `<svg class="pbs" width="28.5" height="28.8" viewBox="0 0 28.5 28.8" role="img" aria-label="${pkLabel(n)}"><g stroke="#FFF1D8" stroke-width="1" stroke-linejoin="round"><polygon points="1.5,7.8 19.1,11.4 19.1,27.3 1.5,23.7" fill="${c[0]}"/><polygon points="19.1,11.4 27.0,5.1 27.0,21.0 19.1,27.3" fill="${c[1]}"/><polygon points="9.4,1.5 27.0,5.1 19.1,11.4 1.5,7.8" fill="${c[2]}"/></g><polygon points="16.4,3.0 19.9,3.7 12.0,10.0 8.5,9.3" fill="${c[3]}"/><text transform="matrix(0.891,0.185,0,0.914,10.3,17.6)" text-anchor="middle" dominant-baseline="central" font-size="${n > 9 ? 12 : 14}">${n}</text></svg>`; };
   function pinBox(s) {
     return `<span class="pbx" role="img" aria-label="${pkLabel(s.pk || 1)}${esc(szText(s))}"><span class="pbx-b"><i class="cube"><i class="cf"><b>${s.pk || 1}</b></i><i class="cr"></i><i class="ct"></i></i></span></span>`;
@@ -2482,14 +2489,14 @@
     if (!route || !stopById(id)) return;
     if (route.done[id]) { delete route.done[id]; if (route.doneAt) delete route.doneAt[id]; Sfx.uncheck(); }
     else {
-      route.done[id] = true; justDone = id;
+      route.done[id] = true; justDone = id; Map_.fx = { id, at: Date.now() };
       (route.doneAt = route.doneAt || {})[id] = Date.now(); learnPace(id);
       if (route.order.every(x => route.done[x])) Sfx.done(); else Sfx.check();
     }
     if (openId === id) openId = null;
     persist(); renderResult(); justDone = null;
     const cur = currentIndex();
-    if (route.done[id] && cur !== -1 && Map_.visible() && (Map_.zoomOn() || Me.following())) setTimeout(() => Map_.peek(stopById(route.order[cur])), 350);
+    if (route.done[id] && cur !== -1 && Map_.visible() && (Map_.zoomOn() || Me.following())) setTimeout(() => Map_.peek(stopById(route.order[cur])), 650);   // erst die Animation, dann weiter
     if (route.done[id] && cur === -1) setTimeout(showDone, 500);
   }
 
@@ -2498,7 +2505,7 @@
     if (!route || !stopById(id) || route.done[id] === true) return;
     if (route.done[id] === 'skip') { delete route.done[id]; toast('Wieder offen', 1800); }
     else {
-      route.done[id] = 'skip'; justDone = null; Sfx.uncheck();
+      route.done[id] = 'skip'; justDone = null; Map_.fx = { id, at: Date.now() }; Sfx.uncheck();
       toast('Übersprungen – die Pakete fahren zurück', 4500, { label: 'Rückgängig', run: () => skipStop(id) });
     }
     if (openId === id) openId = null;
