@@ -1735,3 +1735,21 @@ button, a, input, textarea, select, label { touch-action: manipulation; }
 .cam.rec .cam-rec i { width: 32px; height: 32px; border-radius: 8px; }
 .cam-time { justify-self: end; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .cam.late .cam-time { color: #FF8A80; }
+
+/* ===== Paketgrößen (Päckchen, S, M, L, XL, XXL, Sperrgut, Schwer) – kleine Kennzeichen unter der Straße ===== */
+.sz { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0 1px; line-height: 1; }
+.sz i { font: 700 11px/1 var(--sans); font-style: normal; letter-spacing: .01em; padding: 3px 6px; border-radius: 6px;
+  background: color-mix(in srgb, currentColor 11%, transparent); color: inherit; opacity: .9; white-space: nowrap; }
+.sz i u { text-decoration: none; font-weight: 800; margin-right: 1px; opacity: .75; }
+.sz i.small { opacity: .7; font-weight: 600; }
+.sz i.big { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); opacity: 1; }
+.sz i.heavy { background: #E5484D; color: #fff; opacity: 1; }
+.sz i.heavy::before { content: "⚠ "; font-size: 10px; }
+.sz.lg i { font-size: 13px; padding: 4px 8px; }
+.sz.mb { margin: 2px 0 3px; }
+.sz.mb i.big { color: #fff; background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.sz.pq { margin: 6px 2px 2px; }
+li.done .sz, li.skipped .sz, .sl-row.done .sz { opacity: .5; }
+.sl-txt .sz, .lp-txt .sz { margin: 2px 0; }
+.pq-popup .sz.pq { display: flex !important; flex-direction: row !important; flex-wrap: wrap; gap: 4px; width: auto; }
+.pq-popup .sz.pq i { display: inline-block !important; width: auto !important; flex: 0 0 auto !important; height: auto !important; margin: 0 !important; }

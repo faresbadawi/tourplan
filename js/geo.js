@@ -768,6 +768,8 @@
   }
 
   const coordStr = pts => pts.map(p => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
+  /** Ohne Routendienst: Luftlinie × 1,35 als Straßenweg, rund 30 km/h plus 20 s je Stopp */
+  const fallbackLeg = (a, b) => { const d = haversine(a.lat, a.lon, b.lat, b.lon) * 1.35; return { dist: Math.round(d), dur: Math.round(d / 8.3 + 20) }; };
 
   /** Fahrzeit-/Distanzmatrix. Fällt auf Luftlinie × 1,35 bei 38 km/h zurück. */
   /** Fahrzeit-Tabelle. Bis 100 Punkte in einer Anfrage; bis 200 in Blöcken (je 50 × 50); darüber Luftlinie. */

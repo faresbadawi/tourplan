@@ -23,7 +23,9 @@ type Entry = { name: string; bez?: string; nr?: string };
 const INSTRUCTIONS = `Tourplan hilft einem Paketzusteller in Deutschland, seine Zustelltour zu planen.
 Ablauf: Der Nutzer diktiert oder tippt Adressen (oft mit Hörfehlern). Zerlege den Text selbst in einzelne Stopps:
 - Jede Hausnummer ist ein eigener Stopp („Lindenweg 3 und 5“ = zwei Stopps).
-- Paketzahl aus „Pakete“, „Päckchen“, „x“ oder einer Zahl nach Bindestrich („Hauptstraße 5 - 3“ = 3 Pakete).
+- Paketzahl aus „Pakete“, „x“ oder einer Zahl nach Bindestrich („Hauptstraße 5 - 3“ = 3 Pakete).
+- Paketgröße, wenn genannt, in groesse – je Paket ein Eintrag: Päckchen, S, M, L, XL, XXL, Schwer, Sperrgut
+  („Lindenweg 3 zwei M und ein XL schwer“ = pakete 3, groesse ["M","M","XL","Schwer"]). Größen in der Vorschau mit anzeigen.
 - Korrigiere offensichtliche Hörfehler bei Straßennamen; erfinde keine Adressen.
 - Ort nur angeben, wenn genannt oder eindeutig.
 Dann tour_link_erstellen aufrufen. Das Werkzeug prüft jede Adresse und meldet, was nicht gefunden wurde,
@@ -40,11 +42,21 @@ const Stop = z.object({
   adresse: z.string().min(3).describe('Straße und Hausnummer, z. B. „Hauptstraße 5“ oder „Am Markt 3a“'),
   ort: z.string().optional().describe('Ort oder PLZ + Ort, nur wenn genannt oder eindeutig'),
   pakete: z.number().int().min(1).max(99).optional().describe('Anzahl Pakete, wenn genannt'),
+  groesse: z.array(z.string()).max(60).optional().describe('Paketgrößen, wenn genannt – je Paket ein Eintrag: Päckchen, S, M, L, XL, XXL, Schwer, Sperrgut (z. B. ["M","M","XL","Schwer"])'),
 });
 
 /** Base64url wie in der App (UTF-8 → btoa). */
 const b64url = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const line = (s: z.infer<typeof Stop>) => [s.adresse.trim(), s.ort?.trim(), s.pakete ? `${s.pakete} Paket${s.pakete === 1 ? '' : 'e'}` : ''].filter(Boolean).join(', ');
+/** Größen zusammenfassen: ["M","M","XL"] → „2×M, XL“ (die App liest das in eckigen Klammern) */
+const SIZES = ['Päckchen', 'S', 'M', 'L', 'XL', 'XXL', 'Sperrgut', 'Schwer'];
+function sizeOf(t: string) {
+  const x = t.toLowerCase();
+  if (/sperr/.test(x)) return 'Sperrgut'; if (/schwer|heavy/.test(x)) return 'Schwer';
+  if (/päckchen|packchen|kleinpaket|warenpost/.test(x)) return 'Päckchen';
+  const m = x.replace(/paket|größe|grosse|dhl|connect/g, '').trim().match(/^(xxl|xl|xs|s|m|l)$/); return m ? (m[1] === 'xs' ? 'S' : m[1].toUpperCase()) : '';
+}
+const sizeText = (g?: string[]) => { const c: Record<string, number> = {}; (g || []).map(sizeOf).filter(Boolean).forEach(k => { c[k] = (c[k] || 0) + 1; }); const t = SIZES.filter(k => c[k]).map(k => (c[k] > 1 ? c[k] + '×' : '') + k).join(', '); return t ? ` [${t}]` : ''; };
+const line = (s: z.infer<typeof Stop>) => [s.adresse.trim(), s.ort?.trim(), s.pakete ? `${s.pakete} Paket${s.pakete === 1 ? '' : 'e'}` : ''].filter(Boolean).join(', ') + sizeText(s.groesse);
 
 async function photon(q: string, near?: string) {
   const r = await fetch(`https://photon.komoot.io/api/?limit=3&lang=de&q=${encodeURIComponent(near ? `${q}, ${near}` : q)}`, { headers: { 'User-Agent': 'Tourplan-MCP/1.0' } });

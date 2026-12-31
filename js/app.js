@@ -635,7 +635,7 @@
           const badges = `<i class="pnr" title="Stopp ${i + 1}">${i + 1}</i>${zi != null ? `<i class="pz" style="--zc:${ZONE_COLORS[zi]}" title="Bereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</i>` : ''}`;
           // Fenster am Punkt: breit statt hoch – links Straße klein, rechts Pakete und Knöpfe; erledigte lassen sich wieder öffnen
           const mk = this.pin(s, `<span class="pnum">${pk}</span>` + badges, cls + (zi == null ? ' nozone' : '')).bindPopup(`<div class="pq pq-two ${st0}">
-            <div class="pq-top"><span class="pq-pk" title="${pk} Paket${pk === 1 ? '' : 'e'}">${ICON.box}<b>${pk}</b></span><span class="pq-txt"><b>${esc(pStreet)}${pHn ? ` <em>${esc(pHn)}</em>` : ''}</b></span>${zi != null ? `<span class="pq-zone" style="--zc:${ZONE_COLORS[zi]}" title="Bereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</span>` : ''}</div>
+            <div class="pq-top"><span class="pq-pk" title="${pk} Paket${pk === 1 ? '' : 'e'}">${ICON.box}<b>${pk}</b></span><span class="pq-txt"><b>${esc(pStreet)}${pHn ? ` <em>${esc(pHn)}</em>` : ''}</b></span>${zi != null ? `<span class="pq-zone" style="--zc:${ZONE_COLORS[zi]}" title="Bereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</span>` : ''}</div>${szHtml(s, 'pq')}
             <div class="pq-bot">${st0 === 'open'
               ? `<button type="button" class="pq-b ok" data-pin-done="${id}" aria-label="Erledigt">${ICON.check}</button><button type="button" class="pq-b skip" data-pin-skip="${id}" aria-label="Überspringen">${ICON.skip}</button>`
               : `<button type="button" class="pq-b undo" data-pin-${st0 === 'skip' ? 'skip' : 'done'}="${id}" aria-label="Wieder offen" title="Wieder offen">${ICON.undo}</button>`}<a class="pq-b go" href="${navUrl(s)}" target="_blank" rel="noopener" aria-label="Navigieren">${ICON.nav}</a>${st0 === 'open' ? '' : `<button type="button" class="pq-b list" data-pin-focus="${id}" aria-label="In der Liste zeigen">${ICON.list}</button>`}</div></div>`,
@@ -1374,13 +1374,21 @@
   let geoWorkers = 0;
   const fmtNum1 = x => (Math.round(x * 10) / 10).toLocaleString('de-DE');
   const pkLabel = n => `${n} Paket${n === 1 ? '' : 'e'}`;
-  const lineOf = s => s.query + (s.pk ? ', ' + pkLabel(s.pk) : '');
+  const lineOf = s => s.query + (s.pk ? ', ' + pkLabel(s.pk) : '') + szText(s);
+  /* Paketgrößen: s.sz = ['M','M','XL'] → „2×M · XL“, als kleine Kennzeichen unter der Straße */
+  function szGroups(s) {
+    const c = {}; (s && s.sz || []).forEach(x => { c[x] = (c[x] || 0) + 1; });
+    return Speech.SIZES.filter(k => c[k]).map(k => ({ k, n: c[k] }));
+  }
+  const szText = s => { const g = szGroups(s); return g.length ? ' [' + g.map(x => (x.n > 1 ? x.n + '×' : '') + x.k).join(', ') + ']' : ''; };
+  const szCls = k => k === 'Schwer' || k === 'Sperrgut' ? 'heavy' : k === 'XL' || k === 'XXL' ? 'big' : k === 'Päckchen' ? 'small' : '';
+  const szHtml = (s, extra = '') => { const g = szGroups(s); return g.length ? `<span class="sz ${extra}">${g.map(x => `<i class="${szCls(x.k)}">${x.n > 1 ? `<u>${x.n}×</u>` : ''}${x.k === 'Päckchen' ? 'Päck.' : x.k}</i>`).join('')}</span>` : ''; };
 
   function addAddresses(lines) {
     const known = new Map(stops.map(s => [s.query.toLowerCase(), s]));
     let added = 0;
     for (const line of lines) {
-      let { query, pk } = Speech.parseLine(line);
+      let { query, pk, sz } = Speech.parseLine(line);
       if (query.length < 3) continue;
       let fixedFrom = null;
       const fx = !picked.has(query) && applyFix(query);                  // früher selbst korrigiert → gleich übernehmen
@@ -1420,8 +1428,9 @@
         if (place) query += ', ' + place;
       }
       const ex = known.get(query.toLowerCase());
-      if (ex) { if (pk) ex.pk = (ex.pk || 0) + pk; continue; }      // gleiche Adresse: Pakete zusammenzählen
+      if (ex) { if (pk) ex.pk = (ex.pk || 0) + pk; if (sz.length) ex.sz = (ex.sz || []).concat(sz); continue; }      // gleiche Adresse: Pakete zusammenzählen
       const s = { id: uid(), query, pk, status: ask ? 'ask' : 'pending' };
+      if (sz.length) { s.sz = sz; if (!pk && sz.length > 1) s.pk = sz.length; }
       if (ask) s.ask = ask;
       if (fixedFrom) s.fixedFrom = fixedFrom;
       const hit = picked.get(query);
@@ -1532,7 +1541,7 @@
       const why = s.status === 'ask' ? 'Straße gibt es mehrmals – Ort wählen' : s.status === 'err' ? [s.alts ? 'Straße unbekannt – Vorschlag wählen' : 'nicht gefunden', s.fixedFrom ? `korrigiert aus „${esc(s.fixedFrom)}“` : '', notInList(s) ? 'nicht in deiner Straßenliste' : ''].filter(Boolean).join(' · ')
         : [s.fixedFrom ? `korrigiert aus „${esc(s.fixedFrom)}“` : '', notInList(s) ? 'nicht in deiner Straßenliste' : '', s.outside ? 'außerhalb (' + esc(s.outside) + ')' : '', s.approx ? 'Hausnr. ungefähr' : ''].filter(Boolean).join(' · ');
       return `<li class="lp-row ${st}" data-lp="${s.id}"><span class="lp-ic">${st === 'ok' ? ICON.check : st === 'fix' ? ICON.edit : ICON.warn}</span>
-        <span class="lp-txt"><b>${esc(s.query.split(',')[0])}</b><small>${why || esc((s.label || '').split(',').slice(1, 3).join(',').trim())}</small></span>${pkPill(s)}</li>`;
+        <span class="lp-txt"><b>${esc(s.query.split(',')[0])}</b>${szHtml(s)}<small>${why || esc((s.label || '').split(',').slice(1, 3).join(',').trim())}</small></span>${pkPill(s)}</li>`;
     };
     const order = [...bad, ...off.filter(s => !bad.includes(s)), ...stops.filter(s => !bad.includes(s) && !off.includes(s))];
     openSheet('Vorschau der Tour', `<div class="lp">
@@ -1688,7 +1697,7 @@
         <div class="swipe-bg"><span></span><span class="r">${ICON.del} Löschen</span></div>
         <div class="row-main">
           ${route ? '' : `<span class="n">${idx + 1}</span>`}<span class="state">${state}</span>
-          <div class="txt"><div class="q">${esc(s.query)}</div><div class="r">${sub}</div></div>
+          <div class="txt"><div class="q">${esc(s.query)}</div>${szHtml(s)}<div class="r">${sub}</div></div>
           ${pkPill(s)}
           <div class="acts"><button data-act="edit" aria-label="Bearbeiten">${ICON.edit}</button><button data-act="del" aria-label="Löschen">${ICON.del}</button></div>
         </div>
@@ -2198,9 +2207,9 @@
       for (const r of res.rows) {
         const street = fix(r.street), num = String(r.number).replace(/\s+/g, '').toLowerCase();
         const k = street.toLowerCase() + '|' + num;
-        const g = groups.get(k) || { street, num, pk: 0 }; g.pk++; groups.set(k, g);
+        const g = groups.get(k) || { street, num, pk: 0, sz: [] }; g.pk++; g.sz.push(...Speech.sizeCodes(r.kind)); groups.set(k, g);
       }
-      groups.forEach(g => { g.line = `${g.street} ${g.num}${g.pk > 1 ? ' - ' + g.pk : ''}`; });
+      groups.forEach(g => { g.line = `${g.street} ${g.num}${g.pk > 1 ? ' - ' + g.pk : ''}${szText(g)}`; });
       const lines = [...groups.values()].map(g => g.line), box = $('#vid-lines');
       if (box.value === (this.lines || []).join('\n')) box.value = lines.join('\n');
       else {                                       // du hast schon etwas verbessert → nur Neues ergänzen
@@ -2567,7 +2576,7 @@
       const s = ordered[cur], leg = route.legs[cur];
       nc.innerHTML = `
         <div class="eyebrow">Nächster Stopp · ${cur + 1} von ${n}</div>
-        <h3>${esc(s.label.split(',')[0])}</h3>
+        <h3>${esc(s.label.split(',')[0])}</h3>${szHtml(s, 'lg')}
         <div class="sub">${esc(s.label.split(',').slice(1).join(',').trim())} · ${fmtDur(leg.dur)} · ${fmtKm(leg.dist)}${s.pk ? ' · ' + pkLabel(s.pk) : ''}</div>
         <div class="next-actions">
           <a class="btn" href="${navUrl(s)}" target="_blank" rel="noopener">${ICON.nav} Mit ${app.name} starten</a>
@@ -2616,7 +2625,7 @@
         <div class="swipe-bg"><span class="l">${ICON.check} ${done ? 'Wieder offen' : 'Erledigt'}</span><span class="r">${ICON.del} Löschen</span></div>
         <div class="row-main">
           <span class="num">${i + 1}</span>${zoneChip(s.id)}
-          <div class="txt"><div class="q"><span>${esc(l1)}</span></div><div class="meta">${esc(meta)}</div></div>
+          <div class="txt"><div class="q"><span>${esc(l1)}</span></div>${szHtml(s)}<div class="meta">${esc(meta)}</div></div>
           ${pkPill(s)}
           <button class="check" data-done="${s.id}" aria-pressed="${done}" aria-label="Erledigt">${ICON.check}</button>
         </div>
@@ -2970,7 +2979,7 @@
       const pk = s.pk || 1;
       return `<li class="sl-row ${st}${i === cur ? ' current' : ''}" data-sl="${id}">
         <span class="sl-num">${i + 1}</span>
-        <span class="sl-txt"><b>${esc(street)}${pq && pq.housenumber ? ` <em>${esc(pq.housenumber)}</em>` : ''}</b><small>${[town, pk + (pk === 1 ? ' Paket' : ' Pakete'), st === 'done' ? 'erledigt' : st === 'skip' ? 'übersprungen' : ''].filter(Boolean).join(' · ')}</small></span>
+        <span class="sl-txt"><b>${esc(street)}${pq && pq.housenumber ? ` <em>${esc(pq.housenumber)}</em>` : ''}</b>${szHtml(s)}<small>${[town, pk + (pk === 1 ? ' Paket' : ' Pakete'), st === 'done' ? 'erledigt' : st === 'skip' ? 'übersprungen' : ''].filter(Boolean).join(' · ')}</small></span>
         ${st === 'open' ? `<button class="sl-b ok" data-done="${id}" aria-label="Erledigt">${ICON.check}</button>`
           : `<button class="sl-b undo" data-${st === 'skip' ? 'skip' : 'done'}="${id}" aria-label="Wieder offen">${ICON.undo}<span>Wieder offen</span></button>`}
         <a class="sl-b go" href="${navUrl(s)}" target="_blank" rel="noopener" aria-label="Navigieren">${ICON.nav}</a>
@@ -3073,7 +3082,7 @@
       if (a === 'end') { if (confirm('Tour verwerfen? Sie wird nicht im Verlauf gespeichert.')) { stops = []; route = null; persist(); renderStops(); renderResult(); } }
       if (a === 'share') {
         const d = settings.depot;
-        const txt = [`Start: ${d.name} – ${d.label}`, ...route.order.map(stopById).map((s, i) => `${i + 1}. ${s.label}${s.pk ? ' (' + pkLabel(s.pk) + ')' : ''}`), route.roundtrip ? `Ende: ${d.name}` : ''].filter(Boolean).join('\n');
+        const txt = [`Start: ${d.name} – ${d.label}`, ...route.order.map(stopById).map((s, i) => `${i + 1}. ${s.label}${s.pk ? ' (' + pkLabel(s.pk) + ')' : ''}${szText(s)}`), route.roundtrip ? `Ende: ${d.name}` : ''].filter(Boolean).join('\n');
         try {
           if (navigator.share && matchMedia('(pointer:coarse)').matches) await navigator.share({ title: 'Tour', text: txt });
           else { await navigator.clipboard.writeText(txt); toast('Reihenfolge kopiert'); }
@@ -3143,7 +3152,7 @@
       pk: ordered.some(s => s.pk) ? ordered.reduce((a, s) => a + (s.pk || 1), 0) : null,
       pkDone: ordered.filter(s => route.done[s.id] === true).reduce((a, s) => a + (s.pk || 1), 0),
       dist: Math.round(route.legs.reduce((a, l) => a + l.dist, 0)), dur: Math.round(route.legs.reduce((a, l) => a + l.dur, 0)),
-      list: ordered.map(s => ({ q: s.label, query: s.query, lat: s.lat, lon: s.lon, pk: s.pk || null, done: route.done[s.id] === true, skip: route.done[s.id] === 'skip' })),
+      list: ordered.map(s => ({ q: s.label, query: s.query, lat: s.lat, lon: s.lon, pk: s.pk || null, sz: s.sz && s.sz.length ? s.sz : undefined, done: route.done[s.id] === true, skip: route.done[s.id] === 'skip' })),
     });
     history_ = history_.slice(0, 300);
     save('tp.history', history_);
@@ -3215,10 +3224,10 @@
       // Gleiche Stopps, gleiche Paketzahlen, gleiche Reihenfolge – als neue Tour
       stops = []; route = null; openId = editingId = null;
       if (t.list.every(x => typeof x.lat === 'number')) {
-        stops = t.list.map(x => ({ id: uid(), query: x.query || x.q, label: x.q, lat: x.lat, lon: x.lon, pk: x.pk || null, status: 'ok' }));
+        stops = t.list.map(x => ({ id: uid(), query: x.query || x.q, label: x.q, lat: x.lat, lon: x.lon, pk: x.pk || null, sz: x.sz, status: 'ok' }));
         persist(); renderStops(); renderResult(); plan(false);
       } else {                                      // ältere Touren ohne gespeicherte Koordinaten: Adressen neu suchen, dann starten
-        addAddresses(t.list.map(x => (x.query || x.q) + (x.pk ? ', ' + pkLabel(x.pk) : '')));
+        addAddresses(t.list.map(x => (x.query || x.q) + (x.pk ? ', ' + pkLabel(x.pk) : '') + szText(x)));
         planAfterGeo = 'keep'; persist(); renderStops(); renderResult(); runGeocoding();
       }
       scrollTo({ top: 0, behavior: 'smooth' });
@@ -3278,7 +3287,7 @@
     const zi = cur !== -1 && zonesOnMap() ? zoneIdx(s.id) : null;
     bar.innerHTML = `
       <div class="mb-top">${ringHtml}
-      <button class="mb-info" id="mb-info"><span class="mb-street"><b>${esc(street)}</b>${house ? `<em class="mb-hn">${esc(house)}</em>` : ''}${zi != null ? `<span class="mb-zone" style="--zc:${ZONE_COLORS[zi]}" title="Ladebereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</span>` : ''}</span><span class="mb-sub">${esc(sub)}</span>${legend}${walkHint}</button></div>
+      <button class="mb-info" id="mb-info"><span class="mb-street"><b>${esc(street)}</b>${house ? `<em class="mb-hn">${esc(house)}</em>` : ''}${zi != null ? `<span class="mb-zone" style="--zc:${ZONE_COLORS[zi]}" title="Ladebereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</span>` : ''}</span><span class="mb-sub">${esc(sub)}</span>${cur !== -1 ? szHtml(s, 'mb') : ''}${legend}${walkHint}</button></div>
       <div class="mb-acts">${cur !== -1 ? `<button class="dock-btn ghost mb-skip" data-skip="${s.id}" aria-label="Überspringen" title="Überspringen">${ICON.skip}</button>
         <button class="dock-btn ok" data-done="${s.id}" aria-label="Erledigt">${ICON.check}<span>Erledigt</span></button>` : `<button class="dock-btn ok" data-finish aria-label="Tour beenden">${ICON.flag}<span>Beenden</span></button>`}
       ${cur !== -1 || route.roundtrip ? `<a class="dock-btn primary" href="${navUrl(s)}" target="_blank" rel="noopener" aria-label="Navigieren">${ICON.nav}<span>Los</span></a>` : ''}</div>`;

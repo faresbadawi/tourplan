@@ -18,7 +18,7 @@ const TT_DAY = 2000, TT_IP = 1000;      // TomTom-Suchen am Tag: alle zusammen /
 const MAX_FRAMES = 6, MAX_BODY = 3e6;
 
 const VIDEO = `Die Bilder stammen der Reihe nach aus einem Video vom Bildschirm eines DHL-Zustellgeräts (Scanner). Darauf wird langsam durch die Liste der Sendungen gescrollt; aufeinanderfolgende Bilder überlappen stark.
-Jede Zeile der Liste ist GENAU EIN Paket: links eine große Stopp-Nummer, daneben fett „Straße Hausnummer, Name“, darunter die Sendungsart (z. B. „Paket M“, „DHL Kleinpaket“, „DHL Connect L“).
+Jede Zeile der Liste ist GENAU EIN Paket: links eine große Stopp-Nummer, daneben fett „Straße Hausnummer, Name“, darunter die Sendungsart mit Größe (z. B. „Paket M“, „DHL Kleinpaket“, „DHL Connect L“, „Paket XL schwer“).
 Aufgabe: Schreibe ALLE Paket-Zeilen der Liste in der Reihenfolge der Liste auf – jede Zeile genau einmal, auch wenn sie auf mehreren Bildern zu sehen ist.
 - Dieselbe Adresse mehrmals untereinander = mehrere Pakete: jede Zeile einzeln aufführen (Name und Sendungsart helfen beim Unterscheiden).
 - Ignoriere Hinweise wie zustellen, Merkkarte, Achtung, PRIO, Wunschtag, Filial-Routing, Einzelablage, Dialogpost (die Zeile selbst zählt aber als Paket).
@@ -35,7 +35,8 @@ Regeln:
 - Jede Zeile einzeln aufschreiben, auch wenn dieselbe Adresse mehrmals direkt untereinander steht.
 - Zeilen, die auf mehreren Bildern vorkommen, bei jedem Bild wieder aufschreiben. Nichts zusammenfassen, nichts ergänzen, was auf dem Bild nicht steht.
 - Zeilen weglassen, bei denen Straße oder Hausnummer abgeschnitten, vom Finger verdeckt oder doppelt verschwommen und nicht sicher lesbar sind.
-- „Zum Standort fahren“ (Depot), Knöpfe und Kopfzeile weglassen. Hinweise (zustellen, Achtung, PRIO, Merkkarte, Filial-Routing, Schwer) nicht aufschreiben.
+- „Zum Standort fahren“ (Depot), Knöpfe und Kopfzeile weglassen. Hinweise (zustellen, Achtung, PRIO, Merkkarte, Filial-Routing) nicht aufschreiben.
+- Sendungsart immer mit Größe genau abschreiben (Päckchen, Kleinpaket, S, M, L, XL, XXL). Steht bei der Zeile „schwer“, „Schwergut“, ein Gewicht über 20 kg oder „Sperrgut“, das hinten an die Sendungsart anhängen (z. B. „Paket L schwer“).
 - Hausnummer genau mit Buchstaben (21a und 21d sind verschieden). „Str.“ als „Straße“ ausschreiben.
 - total: die Zahl direkt vor dem Wort „Paket“ in der Kopfzeile (z. B. „82 Paket“), sonst null.
 Jede Zeile als ein Text mit senkrechten Strichen: obere Zahl|untere Zahl|Straße|Hausnummer|Name|Sendungsart. Fehlt etwas, bleibt das Feld leer.

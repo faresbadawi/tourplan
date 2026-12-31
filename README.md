@@ -249,3 +249,8 @@ Lokal starten: `python3 -m http.server 8931` und http://127.0.0.1:8931 öffnen. 
 - Adressen aus Video: Kamera in der App (`js/scancam.js`) mit Rahmen, rotem Aufnahmeknopf und Zeitgrenze (3 Minuten, `Vid.LIMIT`). Keine Ansagen, nur „Langsamer“, wenn zu schnell gescrollt wird. Gelesen wird in Teilen; nicht gelesene lassen sich wiederholen, Fehlendes nachfilmen (Abgleich über die Stopp-Nummern). Aus der Galerie gehen mehrere Videos auf einmal.
 - KI ohne Schlüssel: gemeinsamer Cloudflare Worker `tourplan-ki` (Ordner `ki/`, Workers AI, Gemma 4). Feste Aufgaben, nur von der App-Adresse, Tagesgrenze für alle und je Anschluss unter dem Freikontingent. Eigene Schlüssel bleiben als Ersatz möglich.
 - Keine Schlüssel-Eingabe mehr: eigene KI-Schlüssel (Groq, Gemini) und HERE sind entfernt, alte Einträge löscht die App vom Gerät. TomTom läuft zentral über `tourplan-ki` (`/adresse`, höchstens 2.000 Suchen am Tag für alle, 1.000 je Anschluss), nur für die Hausnummernsuche; Vorschläge beim Tippen kommen von Photon. Der Schlüssel liegt als Secret `TOMTOM_KEY` bei Cloudflare. Fehlt er oder ist die Grenze erreicht, suchen die freien Dienste.
+
+### Paketgrößen
+- Aus dem Scanner-Video liest die KI die Sendungsart mit: Päckchen, S, M, L, XL, XXL, dazu „schwer“ und „Sperrgut“. Unter der Straße steht sie als kleines Kennzeichen, z. B. „2×M · L · ⚠ Schwer“. Das gilt in der Liste, auf der Karte, im Popup und beim nächsten Stopp.
+- Eingeben oder diktieren: `Lindenweg 3 - 2 [M, XL]`, „… Größe XL“ oder „… schwer“.
+- Connector: `groesse` je Stopp, z. B. `["M","M","XL","Schwer"]`.

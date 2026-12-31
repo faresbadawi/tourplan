@@ -134,8 +134,43 @@
   }
 
   /** „Hauptstraße 5, 3 Pakete“ / „3x Hauptstraße 5“ / „Hauptstraße 5 (3)“ → { query, pk } */
+  /* Paketgröße aus der Sendungsart („Paket M“, „DHL Kleinpaket“, „DHL Connect L“, „Paket XL schwer“) → kurzes Kennzeichen */
+  const SIZES = ['Päckchen', 'S', 'M', 'L', 'XL', 'XXL', 'Sperrgut', 'Schwer'];
+  function sizeCode(t) {
+    const x = String(t || '').toLowerCase().replace(/[-_]/g, ' ');
+    if (!x.trim()) return '';
+    if (/sperr/.test(x)) return 'Sperrgut';
+    if (/schwer|heavy|>\s*(20|25|31)|über\s*(20|25|31)/.test(x)) return 'Schwer';
+    if (/päckchen|packchen|kleinpaket|warenpost|\bkp\b|maxibrief|brief/.test(x)) return 'Päckchen';
+    if (/\bxxl\b/.test(x)) return 'XXL';
+    if (/\bxl\b|x\s?large|extra\s?groß/.test(x)) return 'XL';
+    if (/\bl\b|large|\bgroß/.test(x)) return 'L';
+    if (/\bm\b|medium|mittel/.test(x)) return 'M';
+    if (/\bs\b|small|\bklein/.test(x)) return 'S';
+    return '';
+  }
+  /** Größe und Hinweis getrennt: „Paket L schwer“ → ['L','Schwer'] */
+  function sizeCodes(t) {
+    const x = String(t || ''), out = [];
+    const flag = /sperr/i.test(x) ? 'Sperrgut' : /schwer|heavy|>\s*(20|25|31)|über\s*(20|25|31)/i.test(x) ? 'Schwer' : '';
+    const size = sizeCode(x.replace(/sperr\w*|extra\s*schwer|schwer\w*|heavy|[>]\s*\d+\s*kg|über\s*\d+\s*kg/gi, ' '));
+    if (size) out.push(size); if (flag) out.push(flag);
+    return out;
+  }
+  /** „[2×M, XL]“ → ['M','M','XL'] */
+  function parseSizes(t) {
+    const out = [];
+    String(t || '').split(/[,;+\/]|\s+und\s+/).forEach(p => {
+      const m = p.trim().match(/^(\d{1,2})\s*[x×]\s*(.+)$/i), n = m ? Math.min(+m[1], 30) : 1, cs = sizeCodes(m ? m[2] : p);
+      for (let i = 0; i < n; i++) out.push(...cs);
+    });
+    return out;
+  }
   function parseLine(line) {
-    let q = line.trim(), pk = null;
+    let q = line.trim(), pk = null, sz = [];
+    q = q.replace(/\s*\[([^\]]*)\]/, (_, t) => { sz = parseSizes(t); return ''; });          // Größen in eckigen Klammern
+    q = q.replace(/[\s,]+(?:größe|gr\.?)\s*(xxl|xl|xs|s|m|l)\b\s*$/i, (_, t) => { sz.push(sizeCode(t)); return ''; })   // diktiert: „… Größe XL“
+      .replace(/[\s,]+(xxl|xl|sperrgut|extra schwer|schwer)\s*$/i, (_, t) => { sz.push(sizeCode(t)); return ''; });
     const U = '(?:x|×|mal|stk\\.?|stück|pakete?n?|päckchen|sendungen?|pkt\\.?|pk\\.?)';
     q = q.replace(/\b(?:ein|eine|einem)\s+(paket|päckchen|sendung)\b/i, '1 $1');
     let m;
@@ -149,7 +184,7 @@
     else if ((m = q.match(/\s*\((\d{1,3})\)$/))) { pk = +m[1]; q = q.slice(0, m.index); }
     q = q.replace(/[\s,;:–-]+$/, '').trim();
     if (q) q = q.charAt(0).toUpperCase() + q.slice(1);
-    return { query: q, pk: pk && pk > 0 ? pk : null };
+    return { query: q, pk: pk && pk > 0 ? pk : null, sz };
   }
 
   class Dictation {
@@ -197,5 +232,5 @@
     }
   }
 
-  window.Speech = { Dictation, smartParse, splitSpoken, parseLine, supported: !!SR };
+  window.Speech = { Dictation, smartParse, splitSpoken, parseLine, sizeCode, sizeCodes, parseSizes, SIZES, supported: !!SR };
 })();
