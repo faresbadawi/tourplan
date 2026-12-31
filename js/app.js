@@ -1400,9 +1400,8 @@
   }
 
   /* Nächster Stopp auf der Karte: ein Paket mit der Anzahl; die Größen stehen unten in der Leiste */
-  const PIN_BOX = '<svg width="67" height="55" viewBox="-1.5 -1.5 67 55" aria-hidden="true"><path d="M0 11 L11 0 H64 V41 L53 52 H0Z" fill="#fff" stroke="#fff" stroke-width="3"/><path d="M0 11 L11 0 H64 L53 11Z" fill="#F6DDB6"/><path d="M53 11 L64 0 V41 L53 52Z" fill="#B98A4B"/><rect y="11" width="53" height="41" fill="#E3B778"/></svg>';
   function pinBox(s) {
-    return `<span class="pbx" role="img" aria-label="${pkLabel(s.pk || 1)}${esc(szText(s))}"><span class="pbx-b">${PIN_BOX}<b>${s.pk || 1}</b></span></span>`;
+    return `<span class="pbx" role="img" aria-label="${pkLabel(s.pk || 1)}${esc(szText(s))}"><span class="pbx-b"><i class="cube"><i class="cf"><b>${s.pk || 1}</b></i><i class="cr"></i><i class="ct"></i></i></span></span>`;
   }
 
   function addAddresses(lines) {

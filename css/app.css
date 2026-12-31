@@ -1763,8 +1763,16 @@ li.done .sz, li.skipped .sz, .sl-row.done .sz { opacity: .5; }
 /* Nächster Stopp auf der Karte: ein Paket mit der Anzahl */
 .gl-mk .pin.current.boxed { width: max-content !important; height: auto !important; min-width: 0; padding: 0 !important; border: 0; border-radius: 0; background: none !important; box-shadow: none; transform: none; animation: none; }
 .gl-mk .pin.current.boxed::after { display: none; }
-.pbx { display: flex; flex-direction: column; align-items: center; filter: drop-shadow(0 3px 5px rgba(0,0,0,.35)); }
-.pbx-b { position: relative; display: block; line-height: 0; }
-.pbx-b svg { width: 67px; height: 55px; stroke: none; display: block; }
-.pbx-b b { position: absolute; left: 1.5px; top: 12.5px; width: 53px; height: 41px; display: grid; place-items: center; padding-top: 6px; box-sizing: border-box; color: #3A2408; font: 800 24px/1 var(--sans); font-variant-numeric: tabular-nums; }
 .gl-mk .pin.current.boxed .pnr { top: -10px; left: -13px; }
+.pbx { display: block; padding: 6px 7px 3px; }
+.pbx-b { position: relative; display: block; width: 34px; height: 34px; perspective: 260px; line-height: 1; }
+.pbx-b::before { content: ""; position: absolute; left: -3px; right: -5px; bottom: -4px; height: 11px; border-radius: 50%; background: rgba(8,14,25,.38); filter: blur(3px); animation: cubeShadow 3.6s ease-in-out infinite; }
+.cube { position: absolute; inset: 2px 0 0; transform-style: preserve-3d; transform: rotateX(-24deg) rotateY(-27deg); animation: cubeSway 3.6s ease-in-out infinite; }
+.cube i { position: absolute; box-sizing: border-box; width: 34px; height: 30px; border: 1px solid #FFF1D8; border-radius: 2px; }
+.cube .cf { display: grid; place-items: center; background: linear-gradient(160deg, #EBC288, #D9A661); transform: translateZ(15px); }
+.cube .cr { width: 30px; left: 2px; background: linear-gradient(160deg, #B98545, #966630); transform: rotateY(90deg) translateZ(17px); }
+.cube .ct { background: linear-gradient(90deg, #F8E1BC 40%, #D8B27C 40% 60%, #F8E1BC 60%); transform: rotateX(90deg) translateZ(15px); }
+.cube b { color: #2E1B05; font: 800 20px/1 var(--sans); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+@keyframes cubeSway { 0%, 100% { transform: rotateX(-24deg) rotateY(-36deg); } 50% { transform: translateY(-4px) rotateX(-24deg) rotateY(-16deg); } }
+@keyframes cubeShadow { 50% { transform: scale(.82); opacity: .65; } }
+@media (prefers-reduced-motion: reduce) { .cube, .pbx-b::before { animation: none; } }
