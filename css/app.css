@@ -1773,6 +1773,11 @@ li.done .sz, li.skipped .sz, .sl-row.done .sz { opacity: .5; }
 .cube .cr { width: 30px; left: 2px; background: linear-gradient(160deg, #B98545, #966630); transform: rotateY(90deg) translateZ(17px); }
 .cube .ct { background: linear-gradient(90deg, #F8E1BC 40%, #D8B27C 40% 60%, #F8E1BC 60%); transform: rotateX(90deg) translateZ(15px); }
 .cube b { color: #2E1B05; font: 800 20px/1 var(--sans); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
-@keyframes cubeSway { 0%, 100% { transform: rotateX(-24deg) rotateY(-36deg); } 50% { transform: translateY(-4px) rotateX(-24deg) rotateY(-16deg); } }
+@keyframes cubeSway { 0%, 100% { transform: translateY(-4px) rotateX(-24deg) rotateY(-36deg); } 50% { transform: translateY(-11px) rotateX(-24deg) rotateY(-16deg); } }
 @keyframes cubeShadow { 50% { transform: scale(.82); opacity: .65; } }
 @media (prefers-reduced-motion: reduce) { .cube, .pbx-b::before { animation: none; } }
+.gl-mk .pin.boxsm:not(.depot):not(.dot) { width: max-content; height: auto; min-width: 0; padding: 0; border: 0; border-radius: 0; background: none !important; box-shadow: none; line-height: 0; }
+.gl-mk .pin.boxsm .pbs { display: block; width: auto; height: auto; stroke: none; }
+.pbs text { fill: #2E1B05; stroke: none; font-family: var(--sans); font-weight: 800; }
+.gl-mk .pin.boxsm .pnr { top: -9px; left: -11px; min-width: 16px; height: 16px; padding: 0 3px; font-size: 9.5px; border-width: 1.5px; border-radius: 6px; line-height: 1; }
+.gl-mk .pin.boxsm .pz { top: -9px; right: -9px; min-width: 16px; height: 16px; padding: 0 3px; font-size: 9.5px; border-radius: 6px; line-height: 1; }

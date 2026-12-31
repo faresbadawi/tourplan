@@ -634,7 +634,7 @@
           // Groß in der Blase: Paketzahl · kleines Schild oben links: Stopp-Nummer
           const badges = `<i class="pnr" title="Stopp ${i + 1}">${i + 1}</i>${zi != null ? `<i class="pz" style="--zc:${ZONE_COLORS[zi]}" title="Bereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</i>` : ''}`;
           // Fenster am Punkt: breit statt hoch – links Straße klein, rechts Pakete und Knöpfe; erledigte lassen sich wieder öffnen
-          const mk = this.pin(s, (cls === 'current' ? pinBox(s) : `<span class="pnum">${pk}</span>`) + badges, cls + (cls === 'current' ? ' boxed' : '') + (zi == null ? ' nozone' : '')).bindPopup(`<div class="pq pq-two ${st0}">
+          const mk = this.pin(s, (cls === 'current' ? pinBox(s) : pinBoxSm(pk, st0 === 'skip')) + badges, cls + (cls === 'current' ? ' boxed' : ' boxsm') + (zi == null ? ' nozone' : '')).bindPopup(`<div class="pq pq-two ${st0}">
             <div class="pq-top"><span class="pq-pk" title="${pk} Paket${pk === 1 ? '' : 'e'}">${ICON.box}<b>${pk}</b></span><span class="pq-txt"><b>${esc(pStreet)}${pHn ? ` <em>${esc(pHn)}</em>` : ''}</b></span>${zi != null ? `<span class="pq-zone" style="--zc:${ZONE_COLORS[zi]}" title="Bereich ${ZONE_LETTERS[zi]}">${ZONE_LETTERS[zi]}</span>` : ''}</div>${szHtml(s, 'pq')}
             <div class="pq-bot">${st0 === 'open'
               ? `<button type="button" class="pq-b ok" data-pin-done="${id}" aria-label="Erledigt">${ICON.check}</button><button type="button" class="pq-b skip" data-pin-skip="${id}" aria-label="Überspringen">${ICON.skip}</button>`
@@ -1400,6 +1400,9 @@
   }
 
   /* Nächster Stopp auf der Karte: ein Paket mit der Anzahl; die Größen stehen unten in der Leiste */
+  /* Alle anderen Stopps: dasselbe Paket, kleiner und fest stehend. Als flaches SVG, damit die Karte auch bei vielen Stopps flüssig bleibt */
+  const pinBoxSm = (n, skip) => { const c = skip ? ['#F0A43A', '#B86E10', '#FBD08A', '#DE9430'] : ['#E2B374', '#A87438', '#F8E1BC', '#D8B27C'];
+    return `<svg class="pbs" width="28.5" height="28.8" viewBox="0 0 28.5 28.8" role="img" aria-label="${pkLabel(n)}"><g stroke="#FFF1D8" stroke-width="1" stroke-linejoin="round"><polygon points="1.5,7.8 19.1,11.4 19.1,27.3 1.5,23.7" fill="${c[0]}"/><polygon points="19.1,11.4 27.0,5.1 27.0,21.0 19.1,27.3" fill="${c[1]}"/><polygon points="9.4,1.5 27.0,5.1 19.1,11.4 1.5,7.8" fill="${c[2]}"/></g><polygon points="16.4,3.0 19.9,3.7 12.0,10.0 8.5,9.3" fill="${c[3]}"/><text transform="matrix(0.891,0.185,0,0.914,10.3,17.6)" text-anchor="middle" dominant-baseline="central" font-size="${n > 9 ? 12 : 14}">${n}</text></svg>`; };
   function pinBox(s) {
     return `<span class="pbx" role="img" aria-label="${pkLabel(s.pk || 1)}${esc(szText(s))}"><span class="pbx-b"><i class="cube"><i class="cf"><b>${s.pk || 1}</b></i><i class="cr"></i><i class="ct"></i></i></span></span>`;
   }
